@@ -66,8 +66,9 @@ static bool foto_save(const unsigned char *d,size_t n) {
     if(slot<0) {snprintf(foto_error,sizeof foto_error,"Galerie voll (12 Bilder).");return false;}
     int l=snprintf(tmp,sizeof tmp,"%s/.foto-XXXXXX",prefs_ordner());
     if(l<0||(size_t)l>=sizeof tmp){snprintf(foto_error,sizeof foto_error,"Speicherpfad zu lang.");return false;}
+    if(!prefs_bereit()){snprintf(foto_error,sizeof foto_error,"Bildordner: %s (%d)",strerror(errno),errno);return false;}
     int fd=mkstemp(tmp);
-    if(fd<0) {snprintf(foto_error,sizeof foto_error,"Bildordner nicht beschreibbar.");return false;}
+    if(fd<0) {snprintf(foto_error,sizeof foto_error,"Bildordner: %s (%d)",strerror(errno),errno);return false;}
     FILE *f=fdopen(fd,"wb");bool ok=false;
     if(f) {
         ok=fwrite(d,1,n,f)==n&&fflush(f)==0&&fsync(fd)==0;
@@ -114,6 +115,10 @@ static bool photo_addr(struct in_addr *a) {
 }
 static bool photo_start(Uint32 now) {
     photo_stop();photo_total=foto_count();photo_neu=0;
+    if(!prefs_probe()){
+        snprintf(foto_error,sizeof foto_error,"Bildspeicher gesperrt: %s (%d)",strerror(errno),errno);
+        return false;
+    }
     struct sockaddr_in addr;memset(&addr,0,sizeof addr);addr.sin_family=AF_INET;
     if(!photo_addr(&addr.sin_addr)){snprintf(foto_error,sizeof foto_error,"Keine Heimnetz-IPv4 gefunden.");return false;}
     unsigned char r[16];FILE *f=fopen("/dev/urandom","rb");

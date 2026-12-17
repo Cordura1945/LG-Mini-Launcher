@@ -49,7 +49,7 @@
 
 enum { W = 1920, H = 1080, RAND = 96, UNTEN = 72, LUECKE = 28 };
 enum { MAX_KACHELN = 8, MAX_QUELLEN = 6, SYM = 136, BILD_W = 1280, BILD_H = 720, SYM_MAX = 256 };
-#define VERSION "1.4.1"
+#define VERSION "1.4.2"
 #define ANIM_MS 130.0f
 #define HINWEIS_MS 10000u
 #define FRIST_MS 45000u
@@ -504,11 +504,20 @@ static void lade_basis_kacheln(void) {
 
 static void lade_kacheln(void) {
     int n=0;
+    bool migriert=false;
     char *t=(char *)lies(prefs_ordner(),"launcher-design.txt",&n);
+    if(!t && !getenv("MINILAUNCHER_DATEN")) {
+        t=(char *)lies(PREFS_ALT,"launcher-design.txt",&n);
+        migriert=t!=NULL;
+    }
     if(t) {
         if(n>0 && n<=32768) {
             prefs_parse(t); lies_kacheln(t); free(t);
-            if(n_kacheln) return;
+            if(n_kacheln) {
+                if(migriert && !prefs_speichern())
+                    logge("Altes Layout geladen; Migration nicht gespeichert: %s (%d)",strerror(errno),errno);
+                return;
+            }
             prefs_reset();
         } else free(t);
     }
@@ -1454,6 +1463,7 @@ int main(int argc, char **argv) {
     if (bw != W || bh != H) SDL_RenderSetLogicalSize(rend, W, H);
 
     if (!lade_schrift(&s_uhr, "uhr.ttf") || !lade_schrift(&s_text, "text.ttf") || !lade_schrift(&s_fett, "fett.ttf")) return 1;
+    if(!prefs_probe())logge("App-Daten nicht beschreibbar: %s (%d)",strerror(errno),errno);
     lade_kacheln();
     lade_schliessen();
     uhrzeit();

@@ -26,5 +26,5 @@ jobs:
         run: python werkzeug/v4_manifest.py
       - uses: actions/upload-artifact@v4
         with:
-          name: LG-V41-ARM-Build
-          path: LG-V41-ARM-Build.zip
+          name: LG-V42-ARM-Build
+          path: LG-V42-ARM-Build.zip

@@ -14,8 +14,14 @@ typedef int32_t Sint32;
 #define STBI_NO_HDR
 #define STBI_NO_LINEAR
 #include "../src/stb_image.h"
-static const char *testdir;
-static const char *prefs_ordner(void){return testdir;}
+typedef struct {float r,g,b,a;} Farbe;
+typedef struct {char name[40],id[96],symbol[40],kanal[64];bool bleibt;int n_tasten;unsigned warte;short tasten[8];} Kachel;
+typedef struct {char name[40],id[96];} Quelle;
+static Kachel kachel[8];
+static Quelle quelle[6];
+static int n_kacheln=1,n_quellen=0;
+#define EIGENE "/unused"
+#include "../src/prefs.h"
 #include "../src/fotogalerie.h"
 static void request(const char *header,const unsigned char *body,size_t n,int expected){
     int f[2];assert(socketpair(AF_UNIX,SOCK_STREAM,0,f)==0);
@@ -39,7 +45,17 @@ static void request(const char *header,const unsigned char *body,size_t n,int ex
 }
 int main(int argc,char **argv){
     assert(argc==4);
-    testdir=argv[1];
+    assert(setenv("MINILAUNCHER_DATEN",argv[1],1)==0);
+    assert(prefs_probe());
+    strcpy(kachel[0].name,"Mini-IPTV");strcpy(kachel[0].id,"tv.miniiptv.app");strcpy(kachel[0].symbol,"tv");
+    prefs.hintergrund=7;prefs.wechsel=3;
+    assert(prefs_speichern());
+    char conf[700];snprintf(conf,sizeof conf,"%s/launcher-design.txt",argv[1]);
+    FILE *cf=fopen(conf,"r");assert(cf);char cbuf[2048];size_t cn=fread(cbuf,1,sizeof cbuf-1,cf);
+    fclose(cf);cbuf[cn]=0;assert(strstr(cbuf,"Mini-IPTV;tv.miniiptv.app;tv"));prefs_reset();prefs_parse(cbuf);
+    assert(prefs.hintergrund==7&&prefs.wechsel==3);
+    assert(unlink(conf)==0);
+    puts("Persistent private directory and atomic settings save: OK");
     FILE *f=fopen(argv[2],"rb");assert(f);fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);
     unsigned char *b=malloc(n);assert(b&&fread(b,1,n,f)==(size_t)n);fclose(f);
     int w,h,c;assert(stbi_info_from_memory(b,n,&w,&h,&c));printf("Sample: %dx%d\n",w,h);

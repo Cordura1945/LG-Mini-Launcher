@@ -1,4 +1,11 @@
-/* Einstellungen und Layout gemeinsam atomar speichern. Die alte kacheln.txt bleibt erhalten. */
+/* The native webOS jail mounts /media/internal read-only.
+ * Store private persistent app data in /media/developer, not /tmp.
+ * The old configuration remains a read-only migration source.
+ */
+#include <errno.h>
+#include <sys/stat.h>
+#define PREFS_ALT EIGENE "/protokoll"
+#define PREFS_NEU "/media/developer/tv.minilauncher.app-data"
 static struct {int hintergrund,farbe,groesse,anim,uhr,stil,wechsel,foto;} prefs={1,1,1,0,1,0,2,0};
 static void prefs_reset(void){prefs.hintergrund=1;prefs.farbe=1;prefs.groesse=1;prefs.anim=0;prefs.uhr=1;prefs.stil=0;prefs.wechsel=2;prefs.foto=0;}
 static Farbe akzent(void) {
@@ -7,7 +14,33 @@ static Farbe akzent(void) {
 }
 static const char *prefs_ordner(void) {
     const char *p=getenv("MINILAUNCHER_DATEN");
-    return p&&*p?p:EIGENE "/protokoll";
+    return p&&*p?p:PREFS_NEU;
+}
+static bool prefs_bereit(void) {
+    const char *o=prefs_ordner();
+    struct stat st;
+    if(lstat(o,&st)!=0) {
+        if(errno!=ENOENT||mkdir(o,0700)!=0)return false;
+        if(lstat(o,&st)!=0)return false;
+    }
+    if(!S_ISDIR(st.st_mode)){errno=ENOTDIR;return false;}
+    if(st.st_uid!=geteuid()){errno=EACCES;return false;}
+    return true;
+}
+/* Test the same operation as a real save, before exposing a QR session. */
+static bool prefs_probe(void) {
+    if(!prefs_bereit())return false;
+    char tmp[700];
+    int n=snprintf(tmp,sizeof tmp,"%s/.probe-XXXXXX",prefs_ordner());
+    if(n<0||(size_t)n>=sizeof tmp){errno=ENAMETOOLONG;return false;}
+    int fd=mkstemp(tmp);
+    if(fd<0)return false;
+    bool ok=write(fd,"ok",2)==2;
+    int err=ok?0:errno;
+    if(close(fd)!=0&&ok){ok=false;err=errno;}
+    if(unlink(tmp)!=0&&ok){ok=false;err=errno;}
+    if(!ok)errno=err;
+    return ok;
 }
 static void prefs_parse(const char *t) {
     const char *p=t;
@@ -25,6 +58,7 @@ static void prefs_parse(const char *t) {
     }
 }
 static bool prefs_speichern(void) {
+    if(!prefs_bereit())return false;
     char ziel[700],tmp[700]; const char *o=prefs_ordner();
     if(snprintf(ziel,sizeof ziel,"%s/launcher-design.txt",o)>=(int)sizeof ziel ||
        snprintf(tmp,sizeof tmp,"%s/.launcher-design-XXXXXX",o)>=(int)sizeof tmp) return false;

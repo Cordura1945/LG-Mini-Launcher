@@ -1,3 +1,2 @@
-# Mini-Launcher 1.4.1
-
-Native ARMv7 webOS launcher. QR photo transfer via local temporary HTTP session, photo gallery with slideshow, responsive tile labels. Build: GitHub Actions. No photo data or IPTV configuration in this repository. QR library: Nayuki (MIT).
+# Mini-Launcher 1.4.2
+Native ARMv7 webOS launcher. QR gallery and persistent settings in dedicated writable developer app data; legacy data migration. No jail/firmware changes. Build: GitHub Actions. QR library: Nayuki (MIT).
