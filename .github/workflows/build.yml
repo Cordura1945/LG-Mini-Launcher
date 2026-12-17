@@ -1,0 +1,30 @@
+name: LG Mini-Launcher ARM build
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "src/**"
+      - "bau.sh"
+      - ".github/workflows/build.yml"
+permissions:
+  contents: read
+jobs:
+  arm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install build tools
+        run: |
+          python -m pip install ziglang==0.14.1
+          git clone --depth 1 --branch release-2.0.5 https://github.com/libsdl-org/SDL.git SDL205
+      - name: Compile
+        run: SDL="$PWD/SDL205" sh bau.sh
+      - name: Verify and package
+        run: python werkzeug/v4_manifest.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LG-V4-ARM-Build
+          path: LG-V4-ARM-Build.zip
