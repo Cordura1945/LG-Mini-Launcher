@@ -14,7 +14,7 @@ static int icon_anzahl;
 static char icon_liste[48][40];
 
 static const char *HINTERGRUENDE[] = {"Standard / eigenes Bild", "Einfarbig Nacht", "Einfarbig Petrol",
-                                    "Einfarbig Anthrazit", "Eigenes Bild 1", "Eigenes Bild 2", "Eigenes Bild 3", "Foto-Galerie"};
+                                    "Einfarbig Anthrazit", "Eigenes Bild 1", "Eigenes Bild 2", "Eigenes Bild 3", "Foto-Galerie", "Mondlandschaft"};
 static const char *FARBEN[] = {"Sand", "Eisblau", "Salbei", "Flieder", "Weiß"};
 static const char *GROESSEN[] = {"Kompakt", "Normal", "Groß"};
 static const struct {const char *name,*id,*symbol; bool bleibt;} katalog[] = {
@@ -278,7 +278,7 @@ static void menue_aktion(int delta) {
     } else if(seite==MENUE_DARSTELLUNG) {
         switch(i) {
         case 0:
-            prefs.hintergrund=umlauf(prefs.hintergrund,delta,8);weg(&hintergrund);break;
+            prefs.hintergrund=umlauf(prefs.hintergrund,delta,9);weg(&hintergrund);break;
         case 1:prefs.farbe=umlauf(prefs.farbe,delta,5);farbe_erneuern();break;
         case 2:prefs.groesse=umlauf(prefs.groesse,delta,3);break;
         case 3:prefs.anim=!prefs.anim;break;

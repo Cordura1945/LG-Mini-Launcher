@@ -46,7 +46,7 @@ static void prefs_parse(const char *t) {
     const char *p=t;
     while(*p) {
         int v=-1;
-        if(sscanf(p,"# hintergrund=%d",&v)==1&&v>=0&&v<8)prefs.hintergrund=v;
+        if(sscanf(p,"# hintergrund=%d",&v)==1&&v>=0&&v<9)prefs.hintergrund=v;
         if(sscanf(p,"# farbe=%d",&v)==1&&v>=0&&v<5)prefs.farbe=v;
         if(sscanf(p,"# groesse=%d",&v)==1&&v>=0&&v<3)prefs.groesse=v;
         if(sscanf(p,"# anim=%d",&v)==1&&v>=0&&v<2)prefs.anim=v;
