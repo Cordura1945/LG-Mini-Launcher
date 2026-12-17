@@ -49,7 +49,7 @@
 
 enum { W = 1920, H = 1080, RAND = 96, UNTEN = 72, LUECKE = 28 };
 enum { MAX_KACHELN = 8, MAX_QUELLEN = 6, SYM = 136, BILD_W = 1280, BILD_H = 720, SYM_MAX = 256 };
-#define VERSION "1.4.0"
+#define VERSION "1.4.1"
 #define ANIM_MS 130.0f
 #define HINWEIS_MS 10000u
 #define FRIST_MS 45000u
@@ -93,6 +93,7 @@ static Bild b_uhr, b_datum, b_ok, b_quellen, b_zurueck, b_titel, b_laden, b_hinw
 static int uhr_minute = -1;
 static bool schlaeft, selbsttest;
 #include "prefs.h"
+#include "fotogalerie.h"
 static const SDL_Color TINTE = {8, 35, 45, 255}, WEISS = {255, 255, 255, 255};
 
 static const char *SYMBOLE[] = {"tv", "film", "play", "klappe", "hdmi", "regler", "app", "welt", "musik"};
@@ -399,6 +400,15 @@ static void schreibe(Bild b, int x, int oben, int hoehe, int maxw, SDL_Color c, 
         return;
     }
     male(b, x - 2, oben + (hoehe - h) / 2, w, h, c, deck);
+}
+
+/* Tile labels and hints: preserve the entire text when a narrow/compact tile is selected. */
+static void schreibe_passend(Bild b, int x, int oben, int maxw, int maxh, SDL_Color c, float deck) {
+    if(!b.t||maxw<=0||maxh<=0||b.w<=0||b.h<=0||deck<=0)return;
+    float f=fminf((float)maxw/b.w,(float)maxh/b.h);
+    if(f>1.18f)f=1.18f;
+    int w=(int)fmaxf(1, floorf(b.w*f)),h=(int)fmaxf(1,floorf(b.h*f));
+    male(b,x,oben+(maxh-h)/2,w,h,c,deck);
 }
 
 /* ------------------------------------------------------------ Einstellungen */
@@ -1104,7 +1114,16 @@ static void pruefe_vorgang(void) {
 
 static void lade_hintergrund(void) {
     if (hintergrund.t || (prefs.hintergrund>=1 && prefs.hintergrund<=3)) return;
-    if(prefs.hintergrund>=4) {
+    if(prefs.hintergrund==7) {
+        if(foto_slot<0)foto_slot=foto_exists(prefs.foto)?prefs.foto:foto_next(-1);
+        for(int i=0;i<FOTO_MAX && foto_slot>=0;i++) {
+            char name[32];foto_name(name,sizeof name,foto_slot);
+            hintergrund=lade_bild(prefs_ordner(),name,1920,1080,true);
+            if(hintergrund.t)break;
+            int next=foto_next(foto_slot); if(next==foto_slot)break;foto_slot=next;
+        }
+        foto_bis=SDL_GetTicks()+1000u*(Uint32)wechsel_sekunden[prefs.wechsel];
+    } else if(prefs.hintergrund>=4) {
         char p[64];snprintf(p,sizeof p,"hintergrund-%d.jpg",prefs.hintergrund-3);
         hintergrund=lade_bild(EIGENE,p,1920,1080,true);
         if(!hintergrund.t){snprintf(p,sizeof p,"hintergrund-%d.png",prefs.hintergrund-3);hintergrund=lade_bild(EIGENE,p,1920,1080,true);}
@@ -1113,6 +1132,14 @@ static void lade_hintergrund(void) {
     if (!hintergrund.t) hintergrund = lade_bild(EIGENE, "hintergrund.png", 1920, 1080, true);
     if (!hintergrund.t) hintergrund = lade_bild(appordner, "hintergrund.jpg", 1920, 1080, true);
     if (hintergrund.t) SDL_SetTextureBlendMode(hintergrund.t, SDL_BLENDMODE_NONE);
+}
+static void foto_wechsel_tick(Uint32 now) {
+    if(prefs.hintergrund!=7||prefs.wechsel==0)return;
+    if((Sint32)(now-foto_bis)<0)return;
+    foto_bis=now+1000u*(Uint32)wechsel_sekunden[prefs.wechsel];
+    int next=foto_next(foto_slot);
+    if(next<0||next==foto_slot)return;
+    foto_slot=next;weg(&hintergrund);lade_hintergrund();neu_zeichnen=true;
 }
 
 static void uhrzeit(void) {
@@ -1233,7 +1260,13 @@ static void zeichne(void) {
         SDL_Rect r = kachel_feld(i);
         bool offen = panel_offen && i == wahl;
         float f = k->f, hell = offen ? 0 : f;
-        int sym = (int)(96 + 40 * f + .5f), sx = r.x + 26 - (int)(9 + 5 * f), sy = r.y + 30, unten = r.y + r.h - 28;
+        int pad=r.w/8;if(pad>26)pad=26;
+        int sym=(int)((88.f+32.f*f)*r.h/292.f);
+        if(sym>r.w-2*pad)sym=r.w-2*pad;
+        if(sym>r.h*42/100)sym=r.h*42/100;
+        int sx=r.x+pad,sy=r.y+pad,unten=r.y+r.h-pad;
+        int title_h=r.h*17/100,hint_h=r.h*12/100,space=r.h/45;
+        int txt_w=r.w-2*pad;
         if(prefs.stil){SDL_SetRenderDrawColor(rend,24,48,62,255);SDL_RenderFillRect(rend,&r);}
         else male9(t_glas, LUFT, ECKE, r.x, r.y, r.w, r.h, 1 - hell);
         male9(t_hell, LUFT, ECKE, r.x, r.y, r.w, r.h, hell);
@@ -1242,10 +1275,10 @@ static void zeichne(void) {
         male_symbol(k, sx, sy, sym, WEISS, 1 - hell);
         if (!k->eigenes.t) male_symbol(k, sx, sy, sym, TINTE, hell);
         else if (hell > 0) male_symbol(k, sx, sy, sym, WEISS, hell);
-        schreibe(k->klein, r.x + 26, unten - 31, 31, r.w - 48, WEISS, 1 - f);
-        schreibe(k->gross, r.x + 26, unten - 86, 48, r.w - 48, vorn, f);
+        schreibe_passend(k->klein,r.x+pad,unten-title_h,txt_w,title_h,WEISS,1-f);
+        schreibe_passend(k->gross,r.x+pad,unten-hint_h-space-title_h,txt_w,title_h,vorn,f);
         bool q = !strcmp(k->id, "quellen");
-        schreibe(q ? offen ? b_zurueck : b_quellen : b_ok, r.x + 26, unten - 34, 34, r.w - 48, vorn, f);
+        schreibe_passend(q?offen?b_zurueck:b_quellen:b_ok,r.x+pad,unten-hint_h,txt_w,hint_h,vorn,f);
     }
     if (panel_offen) {
         int x = W - RAND - PANEL_W, y = H - 436 - panel_h();
@@ -1486,6 +1519,17 @@ int main(int argc, char **argv) {
 
         Uint32 jetzt = SDL_GetTicks();
         if (v.stand == RUHE && ((verdeckt_seit && jetzt - verdeckt_seit > 3000) || (weg_seit && jetzt - weg_seit > 10000))) schlafe();
+        if(seite==MENUE_UPLOAD && !schlaeft && v.stand==RUHE) {
+            int got=photo_tick(jetzt);
+            if(got>0) {
+                prefs.hintergrund=7; if(foto_slot>=0)prefs.foto=foto_slot;
+                bool ok=prefs_speichern();
+                snprintf(status_text,sizeof status_text,"%d Bild(er) übertragen · %d/%d in der Galerie%s",
+                  photo_neu,photo_total,FOTO_MAX,ok?"":" · Einstellung nur für diese Sitzung");
+                menue_bauen();
+            }else if(got<0)feedback(foto_error);
+        }
+        if(seite==MENUE_AUS && !schlaeft && v.stand==RUHE)foto_wechsel_tick(jetzt);
         if (banner_bis && (Sint32)(jetzt - banner_bis) > 0) { banner_bis = 0; banner_weg(); }
         if (!gemessen && jetzt - beginn > 1500) {
             gemessen = true;
@@ -1520,6 +1564,7 @@ int main(int argc, char **argv) {
         } else if (!ereignisse)
             SDL_Delay(schlaeft ? 100 : ladebild() || jetzt - eingabe > 3000 ? 40 : 12);
     }
+    photo_stop();
     menue_frei();
     miss("beendet", v.nr, "-", (int)(SDL_GetTicks() - beginn));
     SDL_DestroyRenderer(rend);

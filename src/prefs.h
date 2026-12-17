@@ -1,6 +1,6 @@
 /* Einstellungen und Layout gemeinsam atomar speichern. Die alte kacheln.txt bleibt erhalten. */
-static struct {int hintergrund,farbe,groesse,anim,uhr,stil;} prefs={1,1,1,0,1,0};
-static void prefs_reset(void){prefs.hintergrund=1;prefs.farbe=1;prefs.groesse=1;prefs.anim=0;prefs.uhr=1;prefs.stil=0;}
+static struct {int hintergrund,farbe,groesse,anim,uhr,stil,wechsel,foto;} prefs={1,1,1,0,1,0,2,0};
+static void prefs_reset(void){prefs.hintergrund=1;prefs.farbe=1;prefs.groesse=1;prefs.anim=0;prefs.uhr=1;prefs.stil=0;prefs.wechsel=2;prefs.foto=0;}
 static Farbe akzent(void) {
     static const Farbe farben[]={{1,.851f,.690f,1},{.67f,.85f,.97f,1},{.69f,.86f,.72f,1},{.85f,.75f,.96f,1},{.95f,.97f,1,1}};
     return farben[prefs.farbe];
@@ -13,12 +13,14 @@ static void prefs_parse(const char *t) {
     const char *p=t;
     while(*p) {
         int v=-1;
-        if(sscanf(p,"# hintergrund=%d",&v)==1&&v>=0&&v<7)prefs.hintergrund=v;
+        if(sscanf(p,"# hintergrund=%d",&v)==1&&v>=0&&v<8)prefs.hintergrund=v;
         if(sscanf(p,"# farbe=%d",&v)==1&&v>=0&&v<5)prefs.farbe=v;
         if(sscanf(p,"# groesse=%d",&v)==1&&v>=0&&v<3)prefs.groesse=v;
         if(sscanf(p,"# anim=%d",&v)==1&&v>=0&&v<2)prefs.anim=v;
         if(sscanf(p,"# uhr=%d",&v)==1&&v>=0&&v<2)prefs.uhr=v;
         if(sscanf(p,"# stil=%d",&v)==1&&v>=0&&v<2)prefs.stil=v;
+        if(sscanf(p,"# wechsel=%d",&v)==1&&v>=0&&v<4)prefs.wechsel=v;
+        if(sscanf(p,"# foto=%d",&v)==1&&v>=0&&v<12)prefs.foto=v;
         p=strchr(p,'\n');if(!p)break;p++;
     }
 }
@@ -28,8 +30,8 @@ static bool prefs_speichern(void) {
        snprintf(tmp,sizeof tmp,"%s/.launcher-design-XXXXXX",o)>=(int)sizeof tmp) return false;
     int fd=mkstemp(tmp); if(fd<0) return false;
     FILE *f=fdopen(fd,"w"); if(!f){close(fd);unlink(tmp);return false;}
-    fprintf(f,"# Mini-Launcher Gestaltung\n# hintergrund=%d\n# farbe=%d\n# groesse=%d\n# anim=%d\n# uhr=%d\n# stil=%d\n",
-            prefs.hintergrund,prefs.farbe,prefs.groesse,prefs.anim,prefs.uhr,prefs.stil);
+    fprintf(f,"# Mini-Launcher Gestaltung\n# hintergrund=%d\n# farbe=%d\n# groesse=%d\n# anim=%d\n# uhr=%d\n# stil=%d\n# wechsel=%d\n# foto=%d\n",
+            prefs.hintergrund,prefs.farbe,prefs.groesse,prefs.anim,prefs.uhr,prefs.stil,prefs.wechsel,prefs.foto);
     for(int i=0;i<n_kacheln;i++) {
         const Kachel *k=&kachel[i];
         if(*k->kanal) {
