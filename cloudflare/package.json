@@ -1,0 +1,15 @@
+{
+  "name": "fernseh-mond",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Bruecke zwischen Alexa und dem eigenen LG-Fernseher (Mini-Launcher und Mini-IPTV)",
+  "scripts": { "deploy": "wrangler deploy" },
+  "devDependencies": { "wrangler": "^4.100.0" },
+  "cloudflare": {
+    "bindings": {
+      "BRUECKE": { "description": "Merkt sich, welcher Fernseher und welcher Skill dazugehoeren, und reicht Befehle weiter." },
+      "AI": { "description": "Workers AI, im Gratis-Kontingent. Wird nur fuer freie Fragen gebraucht." }
+    }
+  }
+}
