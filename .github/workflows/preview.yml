@@ -47,3 +47,5 @@ jobs:
           name: luna-native-previews
           path: preview-build/screens/*.jpg
           if-no-files-found: error
+
+# Capture from the release source, not a mockup.
