@@ -1,0 +1,49 @@
+name: Render native launcher screenshots
+on:
+  push:
+    branches:
+      - preview-v154
+    paths:
+      - ".github/workflows/preview.yml"
+      - "test/preview-capture.c"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsdl2-dev xvfb xauth python3-pil
+      - name: Render actual native code
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p preview-build/screens preview-build/data
+          gcc -O2 -std=gnu11 -I src $(pkg-config --cflags sdl2) src/main.c src/qrcodegen.c -o preview-build/launcher $(pkg-config --libs sdl2) -lm -ldl
+          gcc -O2 -shared -fPIC $(pkg-config --cflags sdl2) test/preview-capture.c -o preview-build/capture.so -ldl
+          { printf '# hintergrund=0\n# farbe=1\n# groesse=1\n# stil=0\n'; cat app/kacheln.txt; } > preview-build/data/launcher-design.txt
+          export MINILAUNCHER_DATEN="$PWD/preview-build/data" MINILAUNCHER_ORDNER="$PWD/app" MOND_DATEI="$PWD/preview-build/no-mond.txt" ZIEL="$PWD/preview-build/screens" SDL_RENDER_DRIVER=software TZ=Europe/Berlin
+          export PREVIEW_TIME=$(date -d '2026-12-18 20:10:00' +%s) MINILAUNCHER_STUNDE=20
+          export TEST='warte:600;bild:nacht;taste:LINKS;warte:350;taste:OK;warte:500;bild:apps;taste:ZURUECK;warte:350;taste:RUNTER;warte:350;taste:RUNTER;warte:350;taste:OK;warte:500;bild:gestaltung;taste:ZURUECK;warte:350;taste:ZURUECK;warte:350;taste:HOCH;warte:4500;bild:mond;ende'
+          timeout 45 xvfb-run -a -s '-screen 0 1920x1080x24' env LD_PRELOAD="$PWD/preview-build/capture.so" "$PWD/preview-build/launcher"
+          export PREVIEW_TIME=$(date -d '2026-12-18 12:34:00' +%s) MINILAUNCHER_STUNDE=12
+          export TEST='warte:700;bild:tag;ende'
+          timeout 20 xvfb-run -a -s '-screen 0 1920x1080x24' env LD_PRELOAD="$PWD/preview-build/capture.so" "$PWD/preview-build/launcher"
+          python3 - <<'PY'
+          from PIL import Image,ImageStat
+          from pathlib import Path
+          for name in ['nacht','tag','apps','gestaltung','mond']:
+              p=Path('preview-build/screens')/(name+'.ppm')
+              im=Image.open(p).convert('RGB')
+              assert im.size==(1920,1080) and max(ImageStat.Stat(im).stddev)>10,name
+              im.save(p.with_suffix('.jpg'),quality=92,optimize=True,subsampling=0)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luna-native-previews
+          path: preview-build/screens/*.jpg
+          if-no-files-found: error
