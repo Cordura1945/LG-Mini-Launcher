@@ -4,7 +4,11 @@
 
 Luna ersetzt die Startoberfläche, nicht die Firmware. Eine ruhige Landschaft, direkte App-Starts und Fernbedienungsnavigation stehen im Mittelpunkt. Entwickelt für ältere Geräte mit wenig Arbeitsspeicher.
 
-[![Luna Launcher – Startseite bei Nacht](docs/screenshots/01-startseite-nacht.jpg)](docs/screenshots/01-startseite-nacht.jpg)
+**Individuelles Designbeispiel mit eigenen App-Symbolen**
+
+[![Luna Launcher – individuell gestaltete Startseite](docs/screenshots/06-individuelle-startseite.jpg)](docs/screenshots/06-individuelle-startseite.jpg)
+
+*Die eigene Symbolgestaltung und Luna IPTV sind nicht im Standardpaket enthalten. Marken und Logos gehören ihren jeweiligen Rechteinhabern.*
 
 ## Download – 1.5.4 Public Beta
 
@@ -29,6 +33,11 @@ IPTV, EPG und Senderbefehle setzen eine separat erhältliche kompatible IPTV-App
 
 ## Einblicke
 
+| Individuelle Tagansicht | Standardansicht der öffentlichen Beta |
+|---|---|
+| [![Startseite mit eigenen Symbolen bei Tag](docs/screenshots/07-individuelle-tagansicht.jpg)](docs/screenshots/07-individuelle-tagansicht.jpg) | [![Standard-Startseite bei Nacht](docs/screenshots/01-startseite-nacht.jpg)](docs/screenshots/01-startseite-nacht.jpg) |
+| Individuelles Kacheldesign wie oben. | Standard-/Ersatzsymbole ohne zusätzliches Symbolpaket. |
+
 | Tagansicht | App-Bibliothek |
 |---|---|
 | [![Startseite bei Tag](docs/screenshots/02-startseite-tag.jpg)](docs/screenshots/02-startseite-tag.jpg) | [![App-Bibliothek mit installiertem Startseitenangebot](docs/screenshots/03-app-bibliothek.jpg)](docs/screenshots/03-app-bibliothek.jpg) |
@@ -37,7 +46,7 @@ IPTV, EPG und Senderbefehle setzen eine separat erhältliche kompatible IPTV-App
 | [![Darstellungsoptionen](docs/screenshots/04-gestaltung.jpg)](docs/screenshots/04-gestaltung.jpg) | [![Aufgegangener Mond](docs/screenshots/05-mond-assistent.jpg)](docs/screenshots/05-mond-assistent.jpg) |
 | Kachelgröße, Farben, Glasstil und QR-Fotogalerie. | Der Mond geht aus der Landschaft auf; Alexa ist optional. |
 
-*Diese 1920 × 1080-Vorschauen wurden aus dem echten nativen Launcher-Code 1.5.4 in einer Linux-Testumgebung gerendert, mit eingestelltem Tag-/Nachthintergrund und Beispieluhrzeit. Auf dem TV erscheinen die Symbole der tatsächlich installierten Apps, sofern verfügbar. Die Sprachverbindung ist in der Vorschau nicht aktiv.*
+*Diese 1920 × 1080-Vorschauen wurden aus dem echten nativen Launcher-Code 1.5.4 in einer Linux-Testumgebung gerendert, mit eingestelltem Tag-/Nachthintergrund und Beispieluhrzeit. Für die beiden individuellen Ansichten wurden die eigenen V49/V50-Symbole lokal eingebunden. Auf dem TV erscheinen die Symbole der tatsächlich installierten Apps, sofern verfügbar. Die Sprachverbindung ist in der Vorschau nicht aktiv.*
 
 ## Leistungswerte
 
