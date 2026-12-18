@@ -1,5 +1,7 @@
 # 🌙 Fernseh Mond – Alexa optional einrichten
 
+**Deutsch** | [English](ALEXA.en.md)
+
 Du brauchst keinen Account des Launcher-Entwicklers. Der Launcher arbeitet vollständig lokal, solange du diese optionale Verbindung nicht einrichtest.
 
 ## So funktioniert es

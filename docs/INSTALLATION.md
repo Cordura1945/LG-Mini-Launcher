@@ -1,5 +1,7 @@
 # Installation von Luna Launcher 1.5.4 (Public Beta)
 
+**Deutsch** | [English](INSTALLATION.en.md)
+
 ## Vorbereitungen
 
 - Nur eigener, bereits gerooteter LG-TV mit webOS 4.x und ARMv7; mindestens funktionierender LG Home und Homebrew Channel.

@@ -1,5 +1,7 @@
 # 🌙 Luna Launcher
 
+**Deutsch** | [English documentation](README.en.md)
+
 **Ein schlanker, nativer Home-Launcher für ältere LG webOS-Fernseher.**
 
 Luna ersetzt die Startoberfläche, nicht die Firmware. Eine ruhige Landschaft, direkte App-Starts und Fernbedienungsnavigation stehen im Mittelpunkt. Entwickelt für ältere Geräte mit wenig Arbeitsspeicher.
@@ -15,8 +17,8 @@ Luna ersetzt die Startoberfläche, nicht die Firmware. Eine ruhige Landschaft, d
 - [Launcher-IPK herunterladen](downloads/tv.minilauncher.app_1.5.4_arm.ipk)
 - [Installations- und Diagnosewerkzeug (Python)](tools/luna-launcher.py)
 - [SHA-256-Prüfsumme](downloads/SHA256SUMS)
-- [Installation Schritt für Schritt](docs/INSTALLATION.md)
-- [Optionale Alexa-Steuerung: Cloudflare und Amazon einrichten](docs/ALEXA.md)
+- [Installation Schritt für Schritt](docs/INSTALLATION.md) · [English installation guide](docs/INSTALLATION.en.md)
+- [Optionale Alexa-Steuerung: Cloudflare und Amazon einrichten](docs/ALEXA.md) · [English Alexa setup](docs/ALEXA.en.md)
 
 **Voraussetzungen:** Bereits gerooteter LG-TV mit webOS 4.x, ARMv7, Homebrew Channel und optional Home Chooser. Der Installer rootet nicht. Erst als normale App testen, dann freiwillig als Home wählen. Diese erste öffentliche Beta ist kein universell geprüfter Ersatz für LG Home.
 
@@ -48,6 +50,8 @@ IPTV, EPG und Senderbefehle setzen eine separat erhältliche kompatible IPTV-App
 
 *Diese 1920 × 1080-Vorschauen wurden aus dem echten nativen Launcher-Code 1.5.4 in einer Linux-Testumgebung gerendert, mit eingestelltem Tag-/Nachthintergrund und Beispieluhrzeit. Für die beiden individuellen Ansichten wurden die eigenen V49/V50-Symbole lokal eingebunden. Auf dem TV erscheinen die Symbole der tatsächlich installierten Apps, sofern verfügbar. Die Sprachverbindung ist in der Vorschau nicht aktiv.*
 
+[Fünf Full-HD-Vorschaubilder herunterladen (ZIP)](docs/screenshots/Luna_Launcher_Reddit_Bilder.zip)
+
 ## Leistungswerte
 
 Messung auf einem älteren LG mit webOS 4.x, ARMv7 und ca. 843 MiB nutzbarem RAM (Launcher 1.5.4, 18.12.2026):
@@ -75,4 +79,4 @@ Die neue Sprachbrücke nutzt feste, getrennte Geheimnisse für TV und Alexa sowi
 
 ## English
 
-Lightweight native launcher for older rooted LG webOS 4.x ARMv7 TVs. Public beta, tested native binary on one TV; fresh-install and new Alexa setup remain unverified on hardware. Local operation does not require Alexa or the cloud. Read the German installation guide before switching Home. Personal-use license.
+[English README](README.en.md) · [Installation](docs/INSTALLATION.en.md) · [Alexa setup](docs/ALEXA.en.md)
