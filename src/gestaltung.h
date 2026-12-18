@@ -4,8 +4,9 @@
  */
 enum { MENUE_X=250, MENUE_W=1420, ZEILE_Y=216, ZEILE_H=82, MENUE_MAX=9 };
 enum Seite { MENUE_AUS, MENUE_START, MENUE_KACHELN, MENUE_DETAIL, MENUE_ICON,
-             MENUE_HINZU, MENUE_DARSTELLUNG, MENUE_TOOLS, MENUE_RESET, MENUE_UPLOAD, MENUE_FOTO_RESET, MENUE_BIBLIOTHEK };
+             MENUE_HINZU, MENUE_DARSTELLUNG, MENUE_TOOLS, MENUE_RESET, MENUE_UPLOAD, MENUE_FOTO_RESET, MENUE_BIBLIOTHEK, MENUE_COMPANION };
 static enum Seite seite;
+static bool companion_start(Uint32 now);
 static int menue_wahl, menue_scroll, menue_n, edit_kachel;
 static Bild menue_titel, menue_hilfe, menue_status, b_gear, upload_url, upload_text;
 static struct { char label[144]; Bild b; } menue[49];
@@ -373,6 +374,7 @@ static void menue_bauen(void) {
         menue_zeile("Tools & Systemdiagnose");
         menue_zeile("LG-Systemeinstellungen");
         menue_zeile("Gestaltung zurücksetzen");
+        menue_zeile("Luna Companion · iPhone koppeln%s",companion_mode?" (aktiv)":"");
         menue_zeile("Zur Startseite");
         break;
     case MENUE_KACHELN:
@@ -411,6 +413,12 @@ static void menue_bauen(void) {
         menue_zeile("Nächstes Galeriebild auswählen");
         menue_zeile("Foto-Galerie leeren");
         menue_zeile("Zurück");
+        break;
+    case MENUE_COMPANION:
+        titel="Luna Companion";hilfe="OK: Sitzung beenden   ·   Zurück: Fernbedienung weiter nutzen";
+        menue_zeile("Sitzung beenden");
+        upload_url=text(&s_text,photo_listen>=0?photo_url:"Sitzung beendet",24,0);
+        upload_text=text(&s_text,photo_listen>=0?"QR-Code scannen · 30 Minuten gültig · nur Heimnetz":"Erneut in den Einstellungen öffnen",34,0);
         break;
     case MENUE_UPLOAD:
         titel="Hintergrundbilder senden";hilfe="OK oder Zurück: Upload beenden";
@@ -460,6 +468,7 @@ static void menue_back(void) {
     case MENUE_START: menue_wechsel(MENUE_AUS);break;
     case MENUE_DETAIL: case MENUE_HINZU: menue_wechsel(MENUE_KACHELN);break;
     case MENUE_ICON: menue_wechsel(MENUE_DETAIL);break;
+    case MENUE_COMPANION: menue_wechsel(MENUE_AUS);break;
     case MENUE_UPLOAD: case MENUE_FOTO_RESET: menue_wechsel(MENUE_DARSTELLUNG);break;
     default: menue_wechsel(MENUE_START);break;
     }
@@ -485,7 +494,8 @@ static void menue_aktion(int delta) {
         case 2:menue_wechsel(MENUE_TOOLS);break;
         case 3:lg_einstellungen();break;
         case 4:menue_wechsel(MENUE_RESET);break;
-        case 5:menue_wechsel(MENUE_AUS);break;
+        case 5:if(companion_start(SDL_GetTicks()))menue_wechsel(MENUE_COMPANION);else feedback(foto_error);break;
+        case 6:menue_wechsel(MENUE_AUS);break;
         }
     } else if(seite==MENUE_KACHELN) {
         if(i<n_kacheln) {edit_kachel=i;menue_wechsel(MENUE_DETAIL);}
@@ -552,6 +562,8 @@ static void menue_aktion(int delta) {
         default:menue_back();return;
         }
         speichern();
+    } else if(seite==MENUE_COMPANION) {
+        photo_stop();menue_back();
     } else if(seite==MENUE_UPLOAD) {
         menue_back();
     } else if(seite==MENUE_FOTO_RESET) {
@@ -586,7 +598,7 @@ static void menue_taste(int sc) {
 static bool gear_treffer(int x,int y) {return x>=1450 && x<1824 && y>=70 && y<158;}
 static bool menue_zeiger(int x,int y,bool klick) {
     if(seite==MENUE_BIBLIOTHEK)return lib_pointer(x,y,klick);
-    if(seite==MENUE_UPLOAD){if(klick&&y>=936){menue_back();return true;}return false;}
+    if(seite==MENUE_UPLOAD||seite==MENUE_COMPANION){if(klick&&y>=936){if(seite==MENUE_COMPANION)photo_stop();menue_back();return true;}return false;}
     if(x<MENUE_X || x>=MENUE_X+MENUE_W || y<ZEILE_Y || y>=ZEILE_Y+MENUE_MAX*ZEILE_H) return false;
     int i=menue_scroll+(y-ZEILE_Y)/ZEILE_H;
     if(i>=menue_n) return false;
@@ -598,7 +610,7 @@ static void menue_zeichnen(void) {
     if(seite==MENUE_BIBLIOTHEK){lib_draw();return;}
     SDL_SetRenderDrawColor(rend,10,23,31,255);SDL_RenderClear(rend);
     schreibe(menue_titel,MENUE_X,90,90,MENUE_W,WEISS,1);
-    if(seite==MENUE_UPLOAD){
+    if(seite==MENUE_UPLOAD||seite==MENUE_COMPANION){
         if(photo_listen>=0){
             int n=qrcodegen_getSize(photo_qr),sz=530/(n+8),w=(n+8)*sz,x=(W-w)/2,y=195;
             SDL_SetRenderDrawColor(rend,255,255,255,255);SDL_Rect quiet={x,y,w,w};SDL_RenderFillRect(rend,&quiet);

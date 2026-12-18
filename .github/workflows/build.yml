@@ -1,11 +1,8 @@
-name: LG Mini-Launcher ARM build
+name: Luna Companion V51 ARM build
 on:
   workflow_dispatch:
   push:
-    paths:
-      - "src/**"
-      - "bau.sh"
-      - ".github/workflows/build.yml"
+    branches: [v51-companion]
 permissions:
   contents: read
 jobs:
@@ -26,5 +23,5 @@ jobs:
         run: python werkzeug/v4_manifest.py
       - uses: actions/upload-artifact@v4
         with:
-          name: LG-V50-ARM-Build
-          path: LG-V50-ARM-Build.zip
+          name: LG-V51-ARM-Build
+          path: LG-V51-ARM-Build.zip

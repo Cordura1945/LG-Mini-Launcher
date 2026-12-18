@@ -23,7 +23,11 @@ static Uint32 photo_end, photo_client_end;
 static char photo_token[33], photo_url[112], photo_header[FOTO_HEADER+1];
 static size_t photo_header_n, photo_body_n, photo_body_want, photo_tx_n,photo_tx_off;
 static unsigned char *photo_body;
-static char photo_tx[8192];
+static char photo_tx[32768];
+static bool companion_mode;
+static char companion_path[80], companion_host[80];
+static void companion_get(const char *route);
+static void companion_post(const char *route,const unsigned char *body,size_t n);
 static bool photo_request_ready;
 static uint8_t photo_qr[qrcodegen_BUFFER_LEN_FOR_VERSION(QR_VERSION)];
 
@@ -94,7 +98,7 @@ static void photo_close_client(void) {
 }
 static void photo_stop(void) {
     photo_close_client();if(photo_listen>=0)close(photo_listen);
-    photo_listen=-1;photo_url[0]=photo_token[0]=0;photo_end=0;
+    photo_listen=-1;photo_url[0]=photo_token[0]=0;photo_end=0;companion_mode=false;
 }
 static bool private_v4(uint32_t n) {
     n=ntohl(n);
@@ -167,13 +171,14 @@ static const char photo_html[]=
 "}catch(e){s.textContent+='Fehler. Bitte JPEG/PNG versuchen.\\n'}}}finally{b.disabled=false}};"
 "</script></html>";
 static void photo_reply(int code,const char *type,const char *body) {
-    const char *reason=code==200?"OK":code==404?"Not Found":code==409?"Conflict":code==413?"Payload Too Large":"Bad Request";
-    int n=snprintf(photo_tx,sizeof photo_tx,"HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n\r\n%s",code,reason,type,strlen(body),body);
+    const char *reason=code==200?"OK":code==403?"Forbidden":code==404?"Not Found":code==409?"Conflict":code==413?"Payload Too Large":"Bad Request";
+    int n=snprintf(photo_tx,sizeof photo_tx,"HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n\r\n%s",code,reason,type,strlen(body),body);
     photo_tx_n=n>0&&(size_t)n<sizeof photo_tx?(size_t)n:0;photo_tx_off=0;
     if(!photo_tx_n)photo_close_client();
 }
 static void photo_text(int code,const char *t){photo_reply(code,"text/plain; charset=utf-8",t);}
 static void photo_finish_upload(void){
+    if(companion_mode){companion_post(companion_path,photo_body,photo_body_want);return;}
     if(foto_save(photo_body,photo_body_want)){
         photo_neu++;photo_total=foto_count();
         char t[80];snprintf(t,sizeof t,"%d von %d Plätzen belegt",photo_total,FOTO_MAX);photo_text(200,t);
@@ -187,10 +192,45 @@ static void photo_request(char *end) {
         photo_text(400,"Ungültige Anfrage.");return;
     }
     snprintf(want,sizeof want,"/%s",photo_token);
-    if(!strcmp(method,"GET")&&!strcmp(path,want)){photo_reply(200,"text/html; charset=utf-8",photo_html);return;}
-    snprintf(want,sizeof want,"/%s/image",photo_token);
-    if(strcmp(method,"POST")||strcmp(path,want)){photo_text(404,"Sitzung nicht gefunden.");return;}
-    if(foto_count()>=FOTO_MAX){photo_text(409,"Galerie voll.");return;}
+    if(companion_mode) {
+        size_t k=strlen(want);
+        if(strncmp(path,want,k)||(path[k]&&path[k]!='/')){photo_text(404,"Sitzung nicht gefunden.");return;}
+        const char *route=path+k;
+        /* Host and Origin binding protects against DNS rebinding / cross-site requests.
+           The random QR URL is the bearer secret; it is never sent to weather APIs. */
+        bool host=false,origin=false,origin_seen=false,invalid=false;
+        char expected[100];snprintf(expected,sizeof expected,"http://%s",companion_host);
+        char *line=strstr(photo_header,"\r\n");
+        if(!line){photo_text(400,"Header fehlt.");return;}
+        for(char *p=line+2;p<end;) {
+            char *q=strstr(p,"\r\n");if(!q||q>end)break;
+            if(!strncasecmp(p,"Host:",5)){
+                char *v=p+5;while(v<q&&(*v==' '||*v=='\t'))v++;
+                if(host||q-v!=(ptrdiff_t)strlen(companion_host)||memcmp(v,companion_host,strlen(companion_host)))invalid=true;
+                host=true;
+            }else if(!strncasecmp(p,"Origin:",7)){
+                char *v=p+7;while(v<q&&(*v==' '||*v=='\t'))v++;
+                if(origin_seen)invalid=true;origin_seen=true;
+                origin=(q-v==(ptrdiff_t)strlen(expected)&&!memcmp(v,expected,strlen(expected)));
+            }else if(!strncasecmp(p,"Sec-Fetch-Site:",15)){
+                char *v=p+15;while(v<q&&(*v==' '||*v=='\t'))v++;
+                if(!strcmp(method,"POST")&&q-v==10&&!memcmp(v,"cross-site",10))invalid=true;
+            }
+            p=q+2;
+        }
+        if(!host||invalid||(origin_seen&&!origin)||(!strcmp(method,"POST")&&!origin)){photo_text(403,"Nur dieselbe lokale Companion-Seite.");return;}
+        if(!strcmp(method,"GET")){companion_get(route);return;}
+        if(strcmp(method,"POST")||strlen(route)>=sizeof companion_path||
+           (strcmp(route,"/action")&&strncmp(route,"/icon/",6)&&strcmp(route,"/photo"))){
+            photo_text(404,"Unbekannter Befehl.");return;
+        }
+        snprintf(companion_path,sizeof companion_path,"%s",route);
+    }else{
+        if(!strcmp(method,"GET")&&!strcmp(path,want)){photo_reply(200,"text/html; charset=utf-8",photo_html);return;}
+        snprintf(want,sizeof want,"/%s/image",photo_token);
+        if(strcmp(method,"POST")||strcmp(path,want)){photo_text(404,"Sitzung nicht gefunden.");return;}
+        if(foto_count()>=FOTO_MAX){photo_text(409,"Galerie voll.");return;}
+    }
     size_t body_len=0;bool got_len=false,bad=false;
     char *start=strstr(photo_header,"\r\n");
     if(!start){photo_text(400,"Ungültiger Header.");return;}
@@ -201,7 +241,7 @@ static void photo_request(char *end) {
             if(v==q||got_len)bad=true;
             size_t k=0;
             for(;v<q&&*v>='0'&&*v<='9';v++){
-                k=k*10+(unsigned)(*v-'0');if(k>FOTO_BYTES){photo_text(413,"Bild zu groß.");return;}
+                k=k*10+(unsigned)(*v-'0');if(k>(size_t)(companion_mode&& !strcmp(companion_path,"/action")?512:FOTO_BYTES)){photo_text(413,"Bild zu groß.");return;}
             }
             while(v<q&&(*v==' '||*v=='\t'))v++;
             if(v!=q)bad=true;
@@ -209,7 +249,8 @@ static void photo_request(char *end) {
         }else if(!strncasecmp(p,"Transfer-Encoding:",18))bad=true;
         p=q+2;
     }
-    if(bad||!got_len||body_len<4){photo_text(400,"Content-Length fehlt oder ungültig.");return;}
+    if(bad||!got_len||body_len<(companion_mode?1:4)){photo_text(400,"Content-Length fehlt oder ungültig.");return;}
+    if(companion_mode&&!strncmp(companion_path,"/icon/",6)&&body_len>1048576){photo_text(413,"Symbol zu groß.");return;}
     photo_body=malloc(body_len);if(!photo_body){photo_text(400,"Nicht genügend Speicher.");return;}
     photo_body_want=body_len;photo_request_ready=true;
     size_t offset=(size_t)(end+4-photo_header), rem=photo_header_n-offset;

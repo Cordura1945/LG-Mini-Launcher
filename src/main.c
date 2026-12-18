@@ -50,7 +50,7 @@
 
 enum { W = 1920, H = 1080, RAND = 96, UNTEN = 72, LUECKE = 28 };
 enum { MAX_KACHELN = 8, MAX_QUELLEN = 6, SYM = 136, BILD_W = 1280, BILD_H = 720, SYM_MAX = 512 };
-#define VERSION "1.5.4"
+#define VERSION "1.6.0"
 #define ANIM_MS 130.0f
 #define HINWEIS_MS 10000u
 #define FRIST_MS 45000u
@@ -648,7 +648,7 @@ typedef struct { /* HContext aus LGs libhelpers; der Rueckruf bekommt genau dies
     unsigned long token;
 } HContext;
 
-enum { A_LEBEN, A_START, A_VORNE, A_PROBE, A_LAUFEND, A_SCHLIESSEN, A_HBBTV, A_VORN, A_KANAL, A_TASTE, A_HINWEIS };
+enum { A_LEBEN, A_START, A_VORNE, A_PROBE, A_LAUFEND, A_SCHLIESSEN, A_HBBTV, A_VORN, A_KANAL, A_TASTE, A_HINWEIS, A_COMPANION };
 enum { Q_DIREKT, Q_HOMEBREW, Q_HOMECHOOSER };
 /* Jede Anfrage belegt einen eigenen Platz, bis ihre Antwort da ist. So kann eine
  * verspaetete Antwort nie einem anderen Vorgang zugeordnet werden. */
@@ -1079,6 +1079,7 @@ static void verarbeite(const Antwort *r) {
         if (strcmp(r->app, v.id)) { logge("%s ist nicht mehr vorne (%s), druecke nichts mehr", v.id, r->app); laeuft = false; return; }
         v.geprueft = 1;
         return;
+    case A_COMPANION: if(!r->ok)banner(4000,"TV-Tastenservice nicht verfügbar.");break;
     case A_TASTE:
         if (r->vorgang != v.nr || v.stand != FOLGE || r->ok) return;
         if (r->weg == Q_DIREKT && taste_weg == Q_DIREKT && v.taste > 0) { /* dieselbe Taste noch einmal auf dem Ersatzweg */
@@ -1289,12 +1290,13 @@ static Bild app_symbol(const char *id) {
     return b;
 }
 /* Bild einer Kachel: erst eigenes PNG aus EIGENE, sonst das Original-Symbol der App, sonst das Launcher-Symbol */
+static bool comp_icon_name(const char *s);
 static void kachel_bild_laden(Kachel *k) {
     weg(&k->eigenes);
     if (*k->symbol && id_ok(k->symbol)) {
         char n[60];
         snprintf(n, sizeof n, "%.39s.png", k->symbol);
-        k->eigenes = lade_bild(EIGENE, n, SYM_MAX, SYM_MAX, false);
+        k->eigenes = lade_bild(comp_icon_name(k->symbol)?prefs_ordner():EIGENE, n, SYM_MAX, SYM_MAX, false);
         k->inhalt = bild_inhalt; k->weiss = bild_weiss;
     }
     if (!k->eigenes.t && !*k->kanal) { k->eigenes = app_symbol(k->id); k->inhalt = bild_inhalt; k->weiss = false; }
@@ -1586,6 +1588,7 @@ static void male_symbol(const Kachel *k, int x, int y, int g, SDL_Color c, float
 }
 
 #include "gestaltung.h"
+#include "wetter.h"
 static void menue_home(void) {mond_frei();menue_wechsel(MENUE_AUS);}
 
 static void zeichne(void) {
@@ -1620,6 +1623,7 @@ static void zeichne(void) {
         schreibe(b_uhr, 96, 72, 148, 0, WEISS, 1);
         schreibe(b_datum, 96, 230, 44, 0, WEISS, 1);
     }
+    wetter_malen();
     if(!selbsttest && zeiger_da() && bild_tag) schreibe(b_gear,1467,72,88,355,TINTE,.45f);
     if(!selbsttest && zeiger_da()) schreibe(b_gear,1465,70,88,355,WEISS,1);
     float hier=(1-.45f*mond_hoehe())*(1-sagt_t);
@@ -1837,6 +1841,8 @@ static void taste(int sc) {
     else if(dy>0 && v.stand==RUHE)menue_oeffnen();
 }
 
+#include "companion.h"
+
 static bool drin(SDL_Rect r, int x, int y) { return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h; }
 
 static bool zeiger(int x, int y) { /* Zeiger der Magic Remote; true = auf etwas Anklickbarem */
@@ -1860,6 +1866,7 @@ static bool zeiger(int x, int y) { /* Zeiger der Magic Remote; true = auf etwas 
 static void schlafe(void) {
     if (schlaeft) return;
     schlaeft = true;
+    if(companion_mode)photo_stop();
     menue_home();
     weg(&hintergrund);
     logge("Im Hintergrund: Bild freigegeben, Launcher bleibt");
@@ -1917,6 +1924,7 @@ int main(int argc, char **argv) {
     baue();
     b_gear=text(&s_fett,"Einstellungen",35,0);
     lade_hintergrund();
+    wetter_laden();
     logge("%d Kacheln, %d Quellen, Hintergrund %dx%d, Symbole %s", n_kacheln, n_quellen, hintergrund.w, hintergrund.h, symbole.t ? "da" : "FEHLEN");
     testzeile();
     zeichne();
@@ -1991,6 +1999,11 @@ int main(int argc, char **argv) {
 
         Uint32 jetzt = SDL_GetTicks();
         if (v.stand == RUHE && ((verdeckt_seit && jetzt - verdeckt_seit > 3000) || (weg_seit && jetzt - weg_seit > 10000))) schlafe();
+        if(companion_mode && !schlaeft){
+            int c=photo_tick(jetzt);
+            if(c<0&&seite==MENUE_COMPANION) feedback("Companion-Sitzung abgelaufen.");
+            companion_dispatch();
+        }
         if(seite==MENUE_UPLOAD && !schlaeft && v.stand==RUHE) {
             int got=photo_tick(jetzt);
             if(got>0) {
@@ -2001,6 +2014,7 @@ int main(int argc, char **argv) {
                 menue_bauen();
             }else if(got<0)feedback(foto_error);
         }
+        wetter_tick(jetzt,!schlaeft&&v.stand==RUHE&&!selbsttest);
         if(seite==MENUE_AUS && !schlaeft && v.stand==RUHE && !mond_an && mond_t<=0){foto_wechsel_tick(jetzt);tag_wechsel_tick(jetzt);}
         if (banner_bis && (Sint32)(jetzt - banner_bis) > 0) { banner_bis = 0; banner_weg(); }
         if (!gemessen && jetzt - beginn > 1500) {
@@ -2055,12 +2069,13 @@ int main(int argc, char **argv) {
             SDL_Delay(schlaeft ? 100 : ladebild() || jetzt - eingabe > 3000 ? 40 : 12);
     }
     photo_stop();
+    wetter_ende();
     mond_frei();
     menue_frei();
     miss("beendet", v.nr, "-", (int)(SDL_GetTicks() - beginn));
     SDL_DestroyRenderer(rend);
     SDL_DestroyWindow(fenster);
-    if (!funk_ende()) _exit(0);
+    if (!funk_ende() || wetter_thread) _exit(0);
     SDL_Quit();
     return 0;
 }

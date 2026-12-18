@@ -23,6 +23,8 @@ static int n_kacheln=1,n_quellen=0;
 #define EIGENE "/unused"
 #include "../src/prefs.h"
 #include "../src/fotogalerie.h"
+static void companion_get(const char *route){(void)route;photo_text(404,"test");}
+static void companion_post(const char *route,const unsigned char *body,size_t n){(void)route;(void)body;(void)n;photo_text(404,"test");}
 static void request(const char *header,const unsigned char *body,size_t n,int expected){
     int f[2];assert(socketpair(AF_UNIX,SOCK_STREAM,0,f)==0);
     photo_close_client();photo_client=f[0];assert(photo_nonblock(f[0])&&photo_nonblock(f[1]));
