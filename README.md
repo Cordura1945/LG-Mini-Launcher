@@ -4,6 +4,8 @@
 
 Luna ersetzt die Startoberfläche, nicht die Firmware. Eine ruhige Landschaft, direkte App-Starts und Fernbedienungsnavigation stehen im Mittelpunkt. Entwickelt für ältere Geräte mit wenig Arbeitsspeicher.
 
+[![Luna Launcher – Startseite bei Nacht](docs/screenshots/01-startseite-nacht.jpg)](docs/screenshots/01-startseite-nacht.jpg)
+
 ## Download – 1.5.4 Public Beta
 
 - [Launcher-IPK herunterladen](downloads/tv.minilauncher.app_1.5.4_arm.ipk)
@@ -24,6 +26,18 @@ Luna ersetzt die Startoberfläche, nicht die Firmware. Eine ruhige Landschaft, d
 - Diagnose und lokale Protokolle; kein automatischer Austausch der LG-Systemkomponenten.
 
 IPTV, EPG und Senderbefehle setzen eine separat erhältliche kompatible IPTV-App und rechtmäßig nutzbare Quellen voraus. Dieses Paket enthält weder IPTV-Software noch Senderlisten, Abos oder Streaming-Zugangsdaten. Die Kacheln verwenden vorhandene App-Symbole, sofern verfügbar; keine Drittanbieter-Logo-Sammlung.
+
+## Einblicke
+
+| Tagansicht | App-Bibliothek |
+|---|---|
+| [![Startseite bei Tag](docs/screenshots/02-startseite-tag.jpg)](docs/screenshots/02-startseite-tag.jpg) | [![App-Bibliothek mit installiertem Startseitenangebot](docs/screenshots/03-app-bibliothek.jpg)](docs/screenshots/03-app-bibliothek.jpg) |
+| Die Landschaft wechselt mit der Tageszeit. | Installierte Apps öffnen und die Startseite bearbeiten. |
+| **Gestaltung & Hintergrund** | **Mond-Assistent** |
+| [![Darstellungsoptionen](docs/screenshots/04-gestaltung.jpg)](docs/screenshots/04-gestaltung.jpg) | [![Aufgegangener Mond](docs/screenshots/05-mond-assistent.jpg)](docs/screenshots/05-mond-assistent.jpg) |
+| Kachelgröße, Farben, Glasstil und QR-Fotogalerie. | Der Mond geht aus der Landschaft auf; Alexa ist optional. |
+
+*Diese 1920 × 1080-Vorschauen wurden aus dem echten nativen Launcher-Code 1.5.4 in einer Linux-Testumgebung gerendert, mit eingestelltem Tag-/Nachthintergrund und Beispieluhrzeit. Auf dem TV erscheinen die Symbole der tatsächlich installierten Apps, sofern verfügbar. Die Sprachverbindung ist in der Vorschau nicht aktiv.*
 
 ## Leistungswerte
 
