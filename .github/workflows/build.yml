@@ -1,8 +1,8 @@
-name: Luna Companion V51 ARM build
+name: Luna Companion V52 ARM build
 on:
   workflow_dispatch:
   push:
-    branches: [v51-companion]
+    branches: [v52-remote-fix]
 permissions:
   contents: read
 jobs:
@@ -23,5 +23,5 @@ jobs:
         run: python werkzeug/v4_manifest.py
       - uses: actions/upload-artifact@v4
         with:
-          name: LG-V51-ARM-Build
-          path: LG-V51-ARM-Build.zip
+          name: LG-V52-ARM-Build
+          path: LG-V52-ARM-Build.zip

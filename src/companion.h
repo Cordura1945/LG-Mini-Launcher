@@ -1,7 +1,61 @@
 /* Local QR companion, deliberately confined to the launcher lifetime. */
 #include "companion_page.h"
 static int comp_pending_kind,comp_pending_value;
-static Uint32 comp_last_key;
+static Uint32 comp_last_key,comp_volume_seq,comp_volume_since;
+static int comp_volume_code,comp_volume_prefer=Q_HOMEBREW,comp_volume_way,comp_volume_tried;
+static bool comp_volume_pending;
+static const char *comp_volume_status="";
+static bool comp_volume_send(int way){
+    char p[260];comp_volume_way=way;comp_volume_tried|=1<<way;
+    if(way==Q_HOMEBREW){
+        /* Only these three literal commands are reachable; no request text in root command. */
+        const char *cmd=comp_volume_code==115?
+            "{\"command\":\"luna-send -n 1 -w 2000 " NETZTASTE " '{\\\"keyCode\\\":115}'\"}":
+            comp_volume_code==114?
+            "{\"command\":\"luna-send -n 1 -w 2000 " NETZTASTE " '{\\\"keyCode\\\":114}'\"}":
+            "{\"command\":\"luna-send -n 1 -w 2000 " NETZTASTE " '{\\\"keyCode\\\":113}'\"}";
+        logge("Companion: TV-Taste %d via Homebrew",comp_volume_code);
+        return sende(A_COMPANION,way,comp_volume_seq,HOMEBREW,cmd);
+    }
+    snprintf(p,sizeof p,"{\"keyCode\":%d}",comp_volume_code);
+    logge("Companion: TV-Taste %d direkt",comp_volume_code);
+    return sende(A_COMPANION,way,comp_volume_seq,NETZTASTE,p);
+}
+static void comp_volume_finish(bool ok,const char *msg){
+    comp_volume_pending=false;comp_volume_status=msg;
+    if(ok)comp_volume_prefer=comp_volume_way;
+    logge("Companion TV-Taste: %s",msg);
+}
+static void companion_volume_answer(const Antwort *r){
+    if(!comp_volume_pending||r->vorgang!=comp_volume_seq||r->weg!=comp_volume_way)return;
+    logge("Companion TV-Antwort (%d): %s",r->weg,r->roh);
+    if(r->weg==Q_DIREKT&&r->ok){comp_volume_finish(true,"TV-Taste bestätigt.");return;}
+    if(r->weg==Q_HOMEBREW){
+        /* The outer exec result by itself is not a successful TV input. Check stdout. */
+        const char *out=strstr(r->roh,"\"stdoutString\":\"");
+        if(r->ok&&out&&strstr(out,"{\"returnValue\":true")&&!strstr(out,"\"returnValue\":false")){comp_volume_finish(true,"TV-Taste über Homebrew bestätigt.");return;}
+        if(strstr(r->roh,"\"returnValue\":false")&&!(comp_volume_tried&(1<<Q_DIREKT))&&comp_volume_send(Q_DIREKT))return;
+        comp_volume_finish(false,"TV-Taste über Homebrew nicht bestätigt. TV-Protokoll prüfen.");return;
+    }
+    /* A clearly rejected direct call did not execute; only then use Homebrew. */
+    if(strstr(r->roh,"\"returnValue\":false")){
+        if(!(comp_volume_tried&(1<<Q_HOMEBREW))&&comp_volume_send(Q_HOMEBREW))return;
+    }
+    comp_volume_finish(false,"TV-Taste nicht bestätigt. TV-Protokoll prüfen.");
+}
+static void companion_volume_tick(Uint32 now){
+    if(comp_volume_pending&&now-comp_volume_since>4500u)comp_volume_finish(false,"Keine TV-Antwort. Taste nicht automatisch wiederholt.");
+}
+static void companion_volume_start(int code){
+    if(comp_volume_pending)return;
+    comp_volume_code=code;comp_volume_seq++;if(!comp_volume_seq)comp_volume_seq++;
+    comp_volume_since=SDL_GetTicks();comp_volume_tried=0;comp_volume_pending=true;comp_volume_status="TV-Taste wird gesendet.";
+    if(!comp_volume_send(comp_volume_prefer)){
+        if(comp_volume_send(comp_volume_prefer==Q_DIREKT?Q_HOMEBREW:Q_DIREKT))return;
+        comp_volume_finish(false,"TV-Tastenservice nicht erreichbar.");
+    }
+}
+
 static bool comp_icon_name(const char *s){
     return strlen(s)==21&&!strncmp(s,"comp-",5)&&strspn(s+5,"0123456789abcdef")==16;
 }
@@ -24,14 +78,15 @@ static bool companion_start(Uint32 now){
     const char *p=photo_url+7,*end=strchr(p,'/');
     if(!end||end-p>=(ptrdiff_t)sizeof companion_host){photo_stop();return false;}
     memcpy(companion_host,p,(size_t)(end-p));companion_host[end-p]=0;
-    companion_mode=true;photo_end=now+1800000u;comp_pending_kind=0;return true;
+    companion_mode=true;photo_end=now+1800000u;comp_pending_kind=0;comp_last_key=0;comp_volume_pending=false;comp_volume_status="";return true;
 }
 static void companion_get(const char *route){
     if(!*route){photo_reply(200,"text/html; charset=utf-8",companion_html);return;}
     if(strcmp(route,"/state")){photo_text(404,"Nicht gefunden.");return;}
-    char s[4096],name[120],icon[120],ort[180];size_t n=0;
+    char s[4096],name[120],icon[120],ort[180],vol[240];size_t n=0;
+    maskiere(vol,sizeof vol,comp_volume_status);
     maskiere(ort,sizeof ort,wetter_aktiv?wetter.ort:"");
-    n=(size_t)snprintf(s,sizeof s,"{\"rev\":%u,\"weather\":\"%s\",\"prefs\":{\"farbe\":%d,\"groesse\":%d,\"stil\":%d,\"uhr\":%d,\"anim\":%d,\"hintergrund\":%d,\"wechsel\":%d},\"tiles\":[",comp_rev(),ort,prefs.farbe,prefs.groesse,prefs.stil,prefs.uhr,prefs.anim,prefs.hintergrund,prefs.wechsel);
+    n=(size_t)snprintf(s,sizeof s,"{\"rev\":%u,\"volumePending\":%s,\"volumeStatus\":\"%s\",\"weather\":\"%s\",\"prefs\":{\"farbe\":%d,\"groesse\":%d,\"stil\":%d,\"uhr\":%d,\"anim\":%d,\"hintergrund\":%d,\"wechsel\":%d},\"tiles\":[",comp_rev(),(comp_volume_pending||(comp_pending_kind==1&&comp_pending_value<=-2))?"true":"false",vol,ort,prefs.farbe,prefs.groesse,prefs.stil,prefs.uhr,prefs.anim,prefs.hintergrund,prefs.wechsel);
     for(int i=0;i<n_kacheln;i++){
         maskiere(name,sizeof name,kachel[i].name);maskiere(icon,sizeof icon,kachel[i].symbol);
         int q=snprintf(s+n,sizeof s-n,"%s{\"name\":\"%s\",\"icon\":\"%s\"}",i?",":"",name,icon);
@@ -104,7 +159,7 @@ static void companion_post(const char *route,const unsigned char *body,size_t n)
         int k=comp_key(t+4);Uint32 now=SDL_GetTicks();
         if(!k){photo_text(400,"Taste unbekannt.");return;}
         if(comp_pending_kind||(comp_last_key&&now-comp_last_key<120)){photo_text(409,"Bitte kurz warten.");return;}
-        if(k<=-2&&!h_ruf){photo_text(409,"TV-Tastenservice nicht verfügbar.");return;}
+        if(k<=-2&&(!h_ruf||comp_volume_pending)){photo_text(409,comp_volume_pending?"TV-Taste wird noch verarbeitet.":"TV-Tastenservice nicht verfügbar.");return;}
         comp_last_key=now|1;comp_pending_kind=1;comp_pending_value=k;photo_text(200,k<=-2?"TV-Taste angefordert.":"Taste gesendet.");return;
     }
     if(!strncmp(t,"weather\n",8)){
@@ -156,11 +211,12 @@ static void companion_dispatch(void){
     int k=comp_pending_value,kind=comp_pending_kind;comp_pending_kind=0;
     if(kind==2){if(k>=0&&k<n_kacheln){menue_home();panel_offen=false;waehle(k);oeffne();}return;}
     if(k==-1){menue_home();panel_offen=false;return;}
-    if(k<=-2){
-        /* Fixed Linux input keycodes only; no shell, arbitrary Luna URI or power action. */
-        int code=k==-2?115:k==-3?114:113;char payload[50];snprintf(payload,sizeof payload,"{\"keyCode\":%d}",code);
-        sende(A_COMPANION,Q_DIREKT,0,NETZTASTE,payload);return;
-    }
+    if(k<=-2){companion_volume_start(k==-2?115:k==-3?114:113);return;}
     if(seite==MENUE_COMPANION){menue_home();if(k==SDL_SCANCODE_RETURN||k==482)return;}
+    logge("Companion: Navigation %d, Menue %d",k,seite);
+    if(k==SDL_SCANCODE_UP&&seite==MENUE_AUS&&!panel_offen&&!selbsttest){
+        if(mond_an){mond_unter();return;} /* Remote Up toggles the moon explicitly. */
+        mond_auf();return;
+    }
     taste(k);
 }

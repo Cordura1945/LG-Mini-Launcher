@@ -50,7 +50,7 @@
 
 enum { W = 1920, H = 1080, RAND = 96, UNTEN = 72, LUECKE = 28 };
 enum { MAX_KACHELN = 8, MAX_QUELLEN = 6, SYM = 136, BILD_W = 1280, BILD_H = 720, SYM_MAX = 512 };
-#define VERSION "1.6.0"
+#define VERSION "1.6.1"
 #define ANIM_MS 130.0f
 #define HINWEIS_MS 10000u
 #define FRIST_MS 45000u
@@ -1014,6 +1014,7 @@ static void frage_vorne(void) {
     v.frage_offen = sende(A_VORNE, vorne_weg, v.nr, uri, p);
 }
 
+static void companion_volume_answer(const Antwort *r);
 static void verarbeite(const Antwort *r) {
     switch (r->art) {
     case A_LEBEN:
@@ -1079,7 +1080,7 @@ static void verarbeite(const Antwort *r) {
         if (strcmp(r->app, v.id)) { logge("%s ist nicht mehr vorne (%s), druecke nichts mehr", v.id, r->app); laeuft = false; return; }
         v.geprueft = 1;
         return;
-    case A_COMPANION: if(!r->ok)banner(4000,"TV-Tastenservice nicht verfügbar.");break;
+    case A_COMPANION: companion_volume_answer(r); return;
     case A_TASTE:
         if (r->vorgang != v.nr || v.stand != FOLGE || r->ok) return;
         if (r->weg == Q_DIREKT && taste_weg == Q_DIREKT && v.taste > 0) { /* dieselbe Taste noch einmal auf dem Ersatzweg */
@@ -2003,6 +2004,7 @@ int main(int argc, char **argv) {
             int c=photo_tick(jetzt);
             if(c<0&&seite==MENUE_COMPANION) feedback("Companion-Sitzung abgelaufen.");
             companion_dispatch();
+            companion_volume_tick(jetzt);
         }
         if(seite==MENUE_UPLOAD && !schlaeft && v.stand==RUHE) {
             int got=photo_tick(jetzt);

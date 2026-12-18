@@ -12,6 +12,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include "qrcodegen.h"
+#include "companion_icon.h"
 enum { FOTO_MAX=12, FOTO_BYTES=3*1024*1024, FOTO_HEADER=8192,
        FOTO_PORT=8765, QR_VERSION=10 };
 static const int wechsel_sekunden[]={0,20,40,60};
@@ -170,12 +171,14 @@ static const char photo_html[]=
 "const t=await r.text();s.textContent+=r.ok?'OK: '+t+'\\n':'Nicht gespeichert: '+t+'\\n';if(r.status===409)break;"
 "}catch(e){s.textContent+='Fehler. Bitte JPEG/PNG versuchen.\\n'}}}finally{b.disabled=false}};"
 "</script></html>";
-static void photo_reply(int code,const char *type,const char *body) {
+static void photo_reply_bytes(int code,const char *type,const void *body,size_t len) {
     const char *reason=code==200?"OK":code==403?"Forbidden":code==404?"Not Found":code==409?"Conflict":code==413?"Payload Too Large":"Bad Request";
-    int n=snprintf(photo_tx,sizeof photo_tx,"HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n\r\n%s",code,reason,type,strlen(body),body);
-    photo_tx_n=n>0&&(size_t)n<sizeof photo_tx?(size_t)n:0;photo_tx_off=0;
-    if(!photo_tx_n)photo_close_client();
+    int n=snprintf(photo_tx,sizeof photo_tx,"HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n\r\n",code,reason,type,len);
+    photo_tx_n=photo_tx_off=0;
+    if(n<=0||(size_t)n>=sizeof photo_tx||len>sizeof photo_tx-(size_t)n){photo_close_client();return;}
+    memcpy(photo_tx+n,body,len);photo_tx_n=(size_t)n+len;
 }
+static void photo_reply(int code,const char *type,const char *body){photo_reply_bytes(code,type,body,strlen(body));}
 static void photo_text(int code,const char *t){photo_reply(code,"text/plain; charset=utf-8",t);}
 static void photo_finish_upload(void){
     if(companion_mode){companion_post(companion_path,photo_body,photo_body_want);return;}
@@ -194,8 +197,9 @@ static void photo_request(char *end) {
     snprintf(want,sizeof want,"/%s",photo_token);
     if(companion_mode) {
         size_t k=strlen(want);
-        if(strncmp(path,want,k)||(path[k]&&path[k]!='/')){photo_text(404,"Sitzung nicht gefunden.");return;}
-        const char *route=path+k;
+        bool icon_request=!strcmp(method,"GET")&&!strcmp(path,"/remote-icon.png");
+        if(!icon_request&&(strncmp(path,want,k)||(path[k]&&path[k]!='/'))){photo_text(404,"Sitzung nicht gefunden.");return;}
+        const char *route=icon_request?"":path+k;
         /* Host and Origin binding protects against DNS rebinding / cross-site requests.
            The random QR URL is the bearer secret; it is never sent to weather APIs. */
         bool host=false,origin=false,origin_seen=false,invalid=false;
@@ -219,6 +223,7 @@ static void photo_request(char *end) {
             p=q+2;
         }
         if(!host||invalid||(origin_seen&&!origin)||(!strcmp(method,"POST")&&!origin)){photo_text(403,"Nur dieselbe lokale Companion-Seite.");return;}
+        if(icon_request){photo_reply_bytes(200,"image/png",companion_icon,sizeof companion_icon);return;}
         if(!strcmp(method,"GET")){companion_get(route);return;}
         if(strcmp(method,"POST")||strlen(route)>=sizeof companion_path||
            (strcmp(route,"/action")&&strncmp(route,"/icon/",6)&&strcmp(route,"/photo"))){
