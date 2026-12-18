@@ -1,0 +1,11 @@
+# Name ; App-ID ; Symbol
+Live-TV ; com.webos.app.livetv ; tv
+YouTube ; youtube.leanback.v4 ; play
+Netflix ; netflix ; film
+Prime Video ; amazon ; klappe
+HDMI ; quellen ; hdmi
+Apps ; bibliothek ; app
+> HDMI 1 ; com.webos.app.hdmi1
+> HDMI 2 ; com.webos.app.hdmi2
+> HDMI 3 ; com.webos.app.hdmi3
+> TV-Empfang ; com.webos.app.livetv

@@ -1,0 +1,168 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "fernseh mond",
+      "intents": [
+        {
+          "name": "Satz_oeffne",
+          "slots": [
+            {
+              "name": "text",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "öffne {text}"
+          ]
+        },
+        {
+          "name": "Satz_starte",
+          "slots": [
+            {
+              "name": "text",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "starte {text}"
+          ]
+        },
+        {
+          "name": "Satz_spiele",
+          "slots": [
+            {
+              "name": "text",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "spiele {text}"
+          ]
+        },
+        {
+          "name": "Satz_schalte_auf",
+          "slots": [
+            {
+              "name": "text",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "schalte auf {text}"
+          ]
+        },
+        {
+          "name": "Satz_was_laeuft_um",
+          "slots": [
+            {
+              "name": "text",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "was läuft um {text}"
+          ]
+        },
+        {
+          "name": "Satz_suche",
+          "slots": [
+            {
+              "name": "text",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "suche {text}"
+          ]
+        },
+        {
+          "name": "Satz_erinnere_mich_an",
+          "slots": [
+            {
+              "name": "text",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "erinnere mich an {text}"
+          ]
+        },
+        {
+          "name": "Satz_was_ist",
+          "slots": [
+            {
+              "name": "text",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "was ist {text}"
+          ]
+        },
+        {
+          "name": "Satz_erzaehl_mir",
+          "slots": [
+            {
+              "name": "text",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "erzähl mir {text}"
+          ]
+        },
+        {
+          "name": "Startseite",
+          "samples": [
+            "startseite"
+          ]
+        },
+        {
+          "name": "Programm",
+          "samples": [
+            "programm"
+          ]
+        },
+        {
+          "name": "Was_laeuft_gerade",
+          "samples": [
+            "was läuft gerade"
+          ]
+        },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.PauseIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.ResumeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NextIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.PreviousIntent",
+          "samples": []
+        }
+      ],
+      "types": []
+    }
+  }
+}

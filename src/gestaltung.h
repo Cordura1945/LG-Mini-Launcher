@@ -4,7 +4,7 @@
  */
 enum { MENUE_X=250, MENUE_W=1420, ZEILE_Y=216, ZEILE_H=82, MENUE_MAX=9 };
 enum Seite { MENUE_AUS, MENUE_START, MENUE_KACHELN, MENUE_DETAIL, MENUE_ICON,
-             MENUE_HINZU, MENUE_DARSTELLUNG, MENUE_TOOLS, MENUE_RESET, MENUE_UPLOAD, MENUE_FOTO_RESET };
+             MENUE_HINZU, MENUE_DARSTELLUNG, MENUE_TOOLS, MENUE_RESET, MENUE_UPLOAD, MENUE_FOTO_RESET, MENUE_BIBLIOTHEK };
 static enum Seite seite;
 static int menue_wahl, menue_scroll, menue_n, edit_kachel;
 static Bild menue_titel, menue_hilfe, menue_status, b_gear, upload_url, upload_text;
@@ -13,14 +13,14 @@ static char status_text[160];
 static int icon_anzahl;
 static char icon_liste[48][40];
 
-static const char *HINTERGRUENDE[] = {"Standard / eigenes Bild", "Einfarbig Nacht", "Einfarbig Petrol",
-                                    "Einfarbig Anthrazit", "Eigenes Bild 1", "Eigenes Bild 2", "Eigenes Bild 3", "Foto-Galerie", "Mondlandschaft"};
+static const char *HINTERGRUENDE[] = {"Tag & Nacht / eigenes Bild", "Einfarbig Nacht", "Einfarbig Petrol",
+                                    "Einfarbig Anthrazit", "Eigenes Bild 1", "Eigenes Bild 2", "Eigenes Bild 3", "Foto-Galerie"};
 static const char *FARBEN[] = {"Sand", "Eisblau", "Salbei", "Flieder", "Weiß"};
 static const char *GROESSEN[] = {"Kompakt", "Normal", "Groß"};
 static const struct {const char *name,*id,*symbol; bool bleibt;} katalog[] = {
-    {"Mini-IPTV","tv.miniiptv.app","tv",false}, {"Netflix","netflix","film",false},
-    {"YouTube","youtube.leanback.v4","play",false}, {"Prime Video","amazon","klappe",false},
-    {"HDMI","quellen","hdmi",false}, {"LG-Einstellungen","com.palm.app.settings","regler",true},
+    {"Luna IPTV","tv.miniiptv.app","luna49-luna",false}, {"Netflix","netflix","luna49-netflix",false},
+    {"YouTube","youtube.leanback.v4","luna49-youtube",false}, {"Prime Video","amazon","luna49-prime",false},
+    {"HDMI","quellen","luna49-hdmi",false}, {"Apps","bibliothek","luna50-apps",false}, {"LG-Einstellungen","com.palm.app.settings","luna49-settings",true},
     {"Live-TV","com.webos.app.livetv","tv",false},
     {"LG Store","com.webos.app.discovery","app",false}, {"Homebrew","org.webosbrew.hbchannel","welt",false}
 };
@@ -58,10 +58,7 @@ static void kachel_bilder(void) {
         k->gross=text(&s_fett,k->name,42,0);
         k->sym=6;
         for(int j=0;j<N_SYM;j++) if(!strcmp(k->symbol,SYMBOLE[j])) k->sym=j;
-        if(id_ok(k->symbol)) {
-            char p[60]; snprintf(p,sizeof p,"%.39s.png",k->symbol);
-            k->eigenes=lade_bild(EIGENE,p,SYM_MAX,SYM_MAX,false);
-        }
+        kachel_bild_laden(k);
         k->f=i==wahl;
     }
     for(int i=0;i<n_quellen;i++) quelle[i].hell=text(&s_fett,quelle[i].name,32,0);
@@ -111,6 +108,260 @@ static void stat_zeile(const char *name,long kib) {
     if(kib>=0) menue_zeile("%s: %.1f MiB",name,kib/1024.0);
     else menue_zeile("%s: nicht verfügbar",name);
 }
+/* V50 App-Bibliothek: nur beim Öffnen, keine Dienste, keine Netzwerkabfragen.
+ * App-Metadaten aus installierten App-Verzeichnissen; nur sichtbare startbare Apps. */
+enum { LIB_MAX=120, LIB_COLS=4, LIB_ROWS=3, LIB_PAGE=12, LIB_X=96, LIB_Y=180, LIB_W=411, LIB_H=224, LIB_GAP=28 };
+enum { LIB_NORMAL, LIB_SETTINGS, LIB_EDIT };
+typedef struct { char id[96], name[40]; int kind; } LibApp;
+static LibApp lib_apps[LIB_MAX];
+static int lib_n, lib_sel, lib_page=-1;
+static bool lib_edit;
+static Kachel lib_visual[LIB_PAGE];
+static Bild lib_title, lib_help, lib_status, lib_page_text, lib_pin;
+static void menue_wechsel(enum Seite s);
+static void menue_oeffnen(void);
+
+static void lib_clear_page(void) {
+    for(int i=0;i<LIB_PAGE;i++) {
+        weg(&lib_visual[i].klein); weg(&lib_visual[i].eigenes); memset(&lib_visual[i],0,sizeof lib_visual[i]);
+    }
+    lib_page=-1;
+}
+static void lib_free(void) {
+    lib_clear_page(); weg(&lib_title);weg(&lib_help);weg(&lib_status);weg(&lib_page_text);weg(&lib_pin);
+    lib_n=lib_sel=0;lib_edit=false;
+}
+static void lib_feedback(const char *s) {
+    weg(&lib_status); lib_status=text(&s_text,s,27,0); neu_zeichnen=true;
+}
+static bool lib_known(const char *id) {
+    for(int i=0;i<lib_n;i++)if(!strcmp(lib_apps[i].id,id))return true;
+    return false;
+}
+static bool lib_name(char *dst,size_t cap,const char *src) {
+    size_t i=0;
+    for(const unsigned char *p=(const unsigned char *)src;*p && i+1<cap;) {
+        unsigned char c=*p; int n=c<128?1:(c>=0xc2&&c<=0xdf?2:(c>=0xe0&&c<=0xef?3:(c>=0xf0&&c<=0xf4?4:0)));
+        if(!n) {p++;continue;}
+        bool valid=true;for(int j=1;j<n;j++){if(!p[j]||(p[j]&0xc0)!=0x80){valid=false;break;}}
+        if(!valid){p++;continue;} if(i+(size_t)n>=cap)break;
+        if(n==1&&(c<32||c==127||c==';'||c=='#'||c=='>')){dst[i++]=' ';p++;continue;}
+        memcpy(dst+i,p,(size_t)n);i+=(size_t)n;p+=n;
+    }
+    dst[i]=0;char *q=trimme(dst);if(q!=dst)memmove(dst,q,strlen(q)+1);return *dst!=0;
+}
+static void lib_add(const char *id,const char *name,int kind) {
+    if(lib_n>=LIB_MAX||!id_ok(id)||strlen(id)>=sizeof lib_apps[0].id||lib_known(id))return;
+    LibApp a={0}; if(!lib_name(a.name,sizeof a.name,name))return;
+    snprintf(a.id,sizeof a.id,"%s",id);a.kind=kind;lib_apps[lib_n++]=a;
+}
+/* Extract a string/boolean from appinfo.json. Explicitly ignore hidden apps and
+ * malformed manifests. No execution of appinfo contents. */
+static const char *lib_field(const char *raw,const char *key) {
+    char field[80];snprintf(field,sizeof field,"\"%s\"",key);
+    const char *p=strstr(raw,field);
+    if(!p)return NULL;
+    p+=strlen(field);while(*p&&isspace((unsigned char)*p))p++;
+    if(*p++!=':')return NULL;while(*p&&isspace((unsigned char)*p))p++;
+    return p;
+}
+static bool lib_str(const char *raw,const char *key,char *out,size_t cap) {
+    const char *p=lib_field(raw,key);if(!p||*p++!='"')return false;
+    size_t i=0;
+    while(*p&&*p!='"') {
+        unsigned char c=(unsigned char)*p++;
+        if(c=='\\') {
+            c=(unsigned char)*p++; if(!c)return false;
+            if(c=='u'){for(int j=0;j<4;j++)if(!isxdigit((unsigned char)p[j]))return false;p+=4;c='?';}
+            else if(c!='/'&&c!='"'&&c!='\\')c=' ';
+        }
+        if(i+1<cap)out[i++]=(char)c;
+    }
+    out[i]=0;return *p=='"'&&i>0;
+}
+static bool lib_system_ok(const char *id) {
+    static const char *ids[]={"com.webos.app.browser","com.webos.app.photovideo","com.webos.app.music",
+        "com.webos.app.gallery","com.webos.app.discovery","com.webos.app.screenshare","com.webos.app.livetv"};
+    for(size_t i=0;i<sizeof ids/sizeof *ids;i++)if(!strcmp(id,ids[i]))return true;
+    return false;
+}
+static void lib_scan(const char *root,bool system_only) {
+    DIR *d=opendir(root);if(!d)return;
+    struct dirent *e;
+    while(lib_n<LIB_MAX&&(e=readdir(d))) {
+        const char *id=e->d_name;
+        size_t len=strlen(id);
+        if(!id_ok(id)||len>=96||lib_known(id)||!strcmp(id,APP_ID)||!strcmp(id,".")||!strcmp(id,"..")||
+           (len>8&&!strcmp(id+len-8,".service"))||(system_only&&!lib_system_ok(id)))continue;
+        char path[512],mid[96],type[40],title[240],mainfile[240];
+        int n=snprintf(path,sizeof path,"%s/%s",root,id);if(n<0||n>=(int)sizeof path)continue;
+        unsigned char *raw=lies(path,"appinfo.json",&n);
+        if(!raw)continue;
+        if(n>0&&n<=131072) {
+            const char *s=(const char *)raw;
+            const char *vis=lib_field(s,"visible"),*launch=lib_field(s,"noLaunch");
+            if(lib_str(s,"id",mid,sizeof mid)&&!strcmp(mid,id)&&
+               lib_str(s,"type",type,sizeof type)&&(!strcmp(type,"web")||!strcmp(type,"native"))&&
+               lib_str(s,"main",mainfile,sizeof mainfile)&&lib_str(s,"title",title,sizeof title)&&
+               !(vis&&!strncmp(vis,"false",5))&&!(launch&&!strncmp(launch,"true",4)))lib_add(id,title,LIB_NORMAL);
+        }
+        free(raw);
+    }
+    closedir(d);
+}
+static int lib_cmp(const void *p,const void *q) {
+    const LibApp *a=p,*b=q;return strcasecmp(a->name,b->name);
+}
+static int lib_pinned(const char *id) {
+    for(int i=0;i<n_kacheln;i++)if(!*kachel[i].kanal&&!strcmp(kachel[i].id,id))return i;
+    return -1;
+}
+static void lib_header(void) {
+    weg(&lib_title);weg(&lib_help);weg(&lib_pin);
+    lib_title=text(&s_fett,lib_edit?"Startseite bearbeiten":"App-Bibliothek",58,0);
+    lib_help=text(&s_text,lib_edit?"OK: Anheften / Entfernen   ·   Zurück: Bearbeiten verlassen":
+                  "Pfeile: Auswählen   ·   OK: Öffnen   ·   Zurück: Startseite",30,0);
+    lib_pin=text(&s_text,"Auf Startseite",22,0);
+}
+static void lib_load_page(void) {
+    int page=lib_sel/LIB_PAGE;
+    if(page==lib_page)return;
+    lib_clear_page();lib_page=page;weg(&lib_page_text);
+    char label[80];snprintf(label,sizeof label,"Seite %d / %d",page+1,(lib_n+LIB_PAGE-1)/LIB_PAGE);
+    lib_page_text=text(&s_text,label,29,0);
+    for(int i=0;i<LIB_PAGE&&page*LIB_PAGE+i<lib_n;i++) {
+        LibApp *a=&lib_apps[page*LIB_PAGE+i];Kachel *k=&lib_visual[i];
+        snprintf(k->name,sizeof k->name,"%s",a->name);snprintf(k->id,sizeof k->id,"%s",a->id);
+        k->klein=text(&s_fett,k->name,31,0);k->sym=a->kind==LIB_SETTINGS||a->kind==LIB_EDIT?5:6;
+        if(a->kind==LIB_NORMAL) {
+            k->eigenes=app_symbol(a->id);k->inhalt=bild_inhalt;k->weiss=bild_weiss;
+        } else if(a->kind==LIB_SETTINGS) {
+            k->eigenes=lade_bild(EIGENE,"luna49-settings.png",SYM_MAX,SYM_MAX,false);k->inhalt=bild_inhalt;k->weiss=bild_weiss;
+        }
+    }
+}
+static void lib_open(void) {
+    lib_free();
+    lib_add("com.webos.app.discovery","LG Content Store",LIB_NORMAL);
+    lib_add("org.webosbrew.hbchannel","Homebrew Store",LIB_NORMAL);
+    lib_add("com.palm.app.settings","Einstellungen",LIB_SETTINGS);
+    lib_add("bibliothek-edit","Startseite bearbeiten",LIB_EDIT);
+    lib_scan("/media/developer/apps/usr/palm/applications",false);
+    lib_scan("/media/cryptofs/apps/usr/palm/applications",false);
+    lib_scan("/usr/palm/applications",true);
+    lib_scan("/media/system/apps/usr/palm/applications",true);
+    /* Keep already pinned apps available even if a manifest directory is unreadable. */
+    for(int i=0;i<n_kacheln;i++)if(!*kachel[i].kanal&&strcmp(kachel[i].id,"quellen")&&strcmp(kachel[i].id,"bibliothek")&&strcmp(kachel[i].id,APP_ID))
+        lib_add(kachel[i].id,kachel[i].name,LIB_NORMAL);
+    if(lib_n>4)qsort(lib_apps+4,(size_t)(lib_n-4),sizeof *lib_apps,lib_cmp);
+    lib_header();lib_load_page();neu_zeichnen=true;
+}
+static SDL_Rect lib_rect(int i) {
+    return (SDL_Rect){LIB_X+(i%LIB_COLS)*(LIB_W+LIB_GAP),LIB_Y+(i/LIB_COLS)*(LIB_H+LIB_GAP),LIB_W,LIB_H};
+}
+static void lib_draw(void) {
+    SDL_SetRenderDrawColor(rend,10,23,31,255);SDL_RenderClear(rend);
+    if(hintergrund.t) {
+        SDL_Rect q={0,0,hintergrund.w,hintergrund.h};
+        if(q.w*H>q.h*W){q.w=q.h*W/H;q.x=(hintergrund.w-q.w)/2;}
+        else{q.h=q.w*H/W;q.y=(hintergrund.h-q.h)/2;}
+        SDL_RenderCopy(rend,hintergrund.t,&q,NULL);
+        SDL_SetRenderDrawBlendMode(rend,SDL_BLENDMODE_BLEND);SDL_SetRenderDrawColor(rend,7,23,36,178);SDL_RenderFillRect(rend,NULL);SDL_SetRenderDrawBlendMode(rend,SDL_BLENDMODE_NONE);
+    }
+    schreibe(lib_title,LIB_X,62,74,1300,WEISS,1);
+    schreibe(lib_page_text,W-RAND-lib_page_text.w,80,54,300,WEISS,1);
+    int base=lib_page*LIB_PAGE;
+    for(int i=0;i<LIB_PAGE&&base+i<lib_n;i++){
+        int n=base+i;bool an=n==lib_sel;
+        SDL_Rect r=lib_rect(i);Kachel *k=&lib_visual[i];
+        male9(an?t_hell:t_glas,LUFT,ECKE,r.x,r.y,r.w,r.h,1);
+        SDL_Color color=an?TINTE:WEISS;
+        if(k->eigenes.t)male_logo(k,r.x+34,r.y+25,r.w-68,100,k->weiss?color:WEISS,1);
+        else male_symbol(k,r.x+(r.w-88)/2,r.y+32,88,color,1);
+        schreibe_passend(k->klein,r.x+24,r.y+133,r.w-48,48,color,1);
+        if(lib_edit&&lib_apps[n].kind==LIB_NORMAL&&lib_pinned(lib_apps[n].id)>=0)
+            schreibe_passend(lib_pin,r.x+24,r.y+181,r.w-48,32,color,.85f);
+    }
+    schreibe_passend(lib_status,LIB_X,928,W-2*RAND,46,WEISS,1);
+    schreibe_passend(lib_help,LIB_X,998,W-2*RAND,42,WEISS,1);
+    SDL_RenderPresent(rend);
+}
+static const char *lib_home_symbol(const char *id) {
+    static const struct {const char *id,*sym;} names[]={
+      {"tv.miniiptv.app","luna49-luna"},{"youtube.leanback.v4","luna49-youtube"},{"netflix","luna49-netflix"},{"amazon","luna49-prime"}};
+    for(size_t i=0;i<sizeof names/sizeof *names;i++)if(!strcmp(names[i].id,id))return names[i].sym;
+    return "auto-app";
+}
+static bool lib_backup(void) {
+    const char *o=prefs_ordner();int n=0;unsigned char *old=lies(o,"launcher-design.txt",&n);
+    if(!old) return true; /* original base layout remains intact */
+    if(n<=0||n>32768){free(old);return false;}
+    char dest[700],tmp[700];
+    if(snprintf(dest,sizeof dest,"%s/launcher-design.library-previous.txt",o)>=(int)sizeof dest||
+       snprintf(tmp,sizeof tmp,"%s/.library-backup-XXXXXX",o)>=(int)sizeof tmp){free(old);return false;}
+    int fd=mkstemp(tmp);if(fd<0){free(old);return false;}
+    FILE *f=fdopen(fd,"wb");if(!f){close(fd);unlink(tmp);free(old);return false;}
+    bool ok=fwrite(old,1,(size_t)n,f)==(size_t)n&&fflush(f)==0&&fsync(fd)==0;
+    if(fclose(f)!=0)ok=false;free(old);
+    if(ok&&rename(tmp,dest)!=0)ok=false;if(!ok)unlink(tmp);return ok;
+}
+static void lib_toggle_pin(const LibApp *a) {
+    int p=lib_pinned(a->id),old_n=n_kacheln,old_w=wahl;
+    if(a->kind!=LIB_NORMAL){lib_feedback("Diese Kachel bleibt in der Bibliothek.");return;}
+    if(p<0&&n_kacheln>=6){lib_feedback("Sechs Kacheln belegt – zuerst eine App von der Startseite lösen.");return;}
+    if(!lib_backup()){lib_feedback("Sicherung fehlgeschlagen – nichts geändert.");return;}
+    Kachel alt[MAX_KACHELN];memcpy(alt,kachel,sizeof alt);
+    if(p>=0) {
+        memmove(&kachel[p],&kachel[p+1],(size_t)(n_kacheln-p-1)*sizeof *kachel);memset(&kachel[--n_kacheln],0,sizeof *kachel);
+        if(wahl>=n_kacheln)wahl=n_kacheln-1;
+    } else {
+        /* Insert before the library so Apps remains at the end. */
+        int pos=lib_pinned("bibliothek");if(pos<0)pos=n_kacheln;
+        memmove(&kachel[pos+1],&kachel[pos],(size_t)(n_kacheln-pos)*sizeof *kachel);
+        n_kacheln++;Kachel *k=&kachel[pos];memset(k,0,sizeof *k);
+        snprintf(k->name,sizeof k->name,"%s",a->name);snprintf(k->id,sizeof k->id,"%s",a->id);
+        snprintf(k->symbol,sizeof k->symbol,"%s",lib_home_symbol(a->id));k->sym=6;
+        if(wahl>=pos)wahl++;
+    }
+    if(!prefs_speichern()){
+        memcpy(kachel,alt,sizeof alt);n_kacheln=old_n;wahl=old_w;lib_feedback("Speichern fehlgeschlagen – nichts geändert.");return;
+    }
+    if(p>=0){weg(&alt[p].klein);weg(&alt[p].gross);weg(&alt[p].eigenes);}
+    else {
+        int i=lib_pinned(a->id);Kachel *k=&kachel[i];
+        k->klein=text(&s_fett,k->name,27,0);k->gross=text(&s_fett,k->name,42,0);kachel_bild_laden(k);
+    }
+    for(int i=0;i<n_kacheln;i++)kachel[i].f=i==wahl;
+    lade_schliessen();lib_feedback(p>=0?"Von Startseite entfernt. App bleibt installiert.":"Auf Startseite angeheftet.");
+}
+static void lib_choose(void) {
+    if(lib_sel<0||lib_sel>=lib_n)return;
+    LibApp a=lib_apps[lib_sel]; /* copy before menu frees library */
+    if(a.kind==LIB_EDIT){lib_edit=!lib_edit;lib_header();lib_feedback(lib_edit?"App auswählen, um sie anzuheften oder zu lösen.":"");return;}
+    if(lib_edit){lib_toggle_pin(&a);return;}
+    if(a.kind==LIB_SETTINGS){menue_oeffnen();return;}
+    menue_wechsel(MENUE_AUS);starte(a.id,a.name,false,NULL);
+}
+static void lib_back(void) {
+    if(lib_edit){lib_edit=false;lib_header();lib_feedback("");return;}
+    menue_wechsel(MENUE_AUS);
+}
+static void lib_taste(int sc) {
+    if(sc==482||sc==SDL_SCANCODE_AC_BACK||sc==SDL_SCANCODE_ESCAPE){lib_back();return;}
+    if(sc==SDL_SCANCODE_RETURN||sc==SDL_SCANCODE_KP_ENTER||sc==SDL_SCANCODE_SELECT){lib_choose();return;}
+    int step=sc==SDL_SCANCODE_LEFT?-1:sc==SDL_SCANCODE_RIGHT?1:sc==SDL_SCANCODE_UP?-LIB_COLS:sc==SDL_SCANCODE_DOWN?LIB_COLS:sc==SDL_SCANCODE_PAGEUP?-LIB_PAGE:sc==SDL_SCANCODE_PAGEDOWN?LIB_PAGE:0;
+    if(step&&lib_n){int n=lib_sel+step;if(n<0)n=0;if(n>=lib_n)n=lib_n-1;if(n!=lib_sel){lib_sel=n;lib_load_page();neu_zeichnen=true;}}
+}
+static bool lib_pointer(int x,int y,bool click) {
+    for(int i=0;i<LIB_PAGE&&lib_page*LIB_PAGE+i<lib_n;i++){
+        SDL_Rect r=lib_rect(i);
+        if(x>=r.x&&x<r.x+r.w&&y>=r.y&&y<r.y+r.h){
+            int n=lib_page*LIB_PAGE+i;if(n!=lib_sel){lib_sel=n;neu_zeichnen=true;}
+            if(click)lib_choose();return true;
+        }
+    }return false;
+}
+
 static void menue_bauen(void) {
     menue_frei();
     const char *titel="",*hilfe="Hoch/Runter: Auswählen   ·   OK: Öffnen   ·   Zurück";
@@ -195,13 +446,16 @@ static void menue_bauen(void) {
     menue_sichtbar(); neu_zeichnen=true;
 }
 static void menue_wechsel(enum Seite s) {
+    if(seite==MENUE_BIBLIOTHEK)lib_free();
     if(seite==MENUE_UPLOAD && s!=MENUE_UPLOAD)photo_stop();
     seite=s; menue_wahl=menue_scroll=0; status_text[0]=0;
+    if(s==MENUE_BIBLIOTHEK){menue_frei();lib_open();return;}
     if(s==MENUE_AUS) {menue_frei();if(!schlaeft&&v.stand==RUHE)lade_hintergrund();neu_zeichnen=true;return;}
     menue_bauen();
 }
 static void menue_oeffnen(void) { panel_offen=false; weg(&hintergrund); menue_wechsel(MENUE_START); }
 static void menue_back(void) {
+    if(seite==MENUE_BIBLIOTHEK){lib_back();return;}
     switch(seite) {
     case MENUE_START: menue_wechsel(MENUE_AUS);break;
     case MENUE_DETAIL: case MENUE_HINZU: menue_wechsel(MENUE_KACHELN);break;
@@ -246,6 +500,7 @@ static void menue_aktion(int delta) {
             speichern();
         } else if(i==2) {icons_laden();menue_wechsel(MENUE_ICON);}
         else if(i==3) {
+            if(!strcmp(kachel[j].id,"bibliothek")) {feedback("Apps bleibt auf der Startseite");return;}
             if(n_kacheln==1) {feedback("Mindestens eine Kachel muss bleiben");return;}
             weg(&kachel[j].klein);weg(&kachel[j].gross);weg(&kachel[j].eigenes);
             memmove(&kachel[j],&kachel[j+1],(n_kacheln-j-1)*sizeof *kachel);
@@ -259,8 +514,7 @@ static void menue_aktion(int delta) {
             Kachel *k=&kachel[j];
             weg(&k->eigenes);snprintf(k->symbol,sizeof k->symbol,"%s",icon_liste[i]);
             k->sym=6;for(int n=0;n<N_SYM;n++) if(!strcmp(k->symbol,SYMBOLE[n])) k->sym=n;
-            char p[60];snprintf(p,sizeof p,"%.39s.png",k->symbol);
-            k->eigenes=lade_bild(EIGENE,p,SYM_MAX,SYM_MAX,false);
+            kachel_bild_laden(k);
             speichern();
         } else menue_back();
     } else if(seite==MENUE_HINZU) {
@@ -273,12 +527,12 @@ static void menue_aktion(int delta) {
         snprintf(k->symbol,sizeof k->symbol,"%s",katalog[i].symbol);
         k->bleibt=katalog[i].bleibt;
         k->sym=6;for(int n=0;n<N_SYM;n++) if(!strcmp(k->symbol,SYMBOLE[n])) k->sym=n;
-        k->klein=text(&s_fett,k->name,27,0);k->gross=text(&s_fett,k->name,42,0);
+        k->klein=text(&s_fett,k->name,27,0);k->gross=text(&s_fett,k->name,42,0);kachel_bild_laden(k);
         menue_wechsel(MENUE_KACHELN); speichern();
     } else if(seite==MENUE_DARSTELLUNG) {
         switch(i) {
         case 0:
-            prefs.hintergrund=umlauf(prefs.hintergrund,delta,9);weg(&hintergrund);break;
+            prefs.hintergrund=umlauf(prefs.hintergrund,delta,8);weg(&hintergrund);break;
         case 1:prefs.farbe=umlauf(prefs.farbe,delta,5);farbe_erneuern();break;
         case 2:prefs.groesse=umlauf(prefs.groesse,delta,3);break;
         case 3:prefs.anim=!prefs.anim;break;
@@ -320,6 +574,8 @@ static void menue_aktion(int delta) {
 }
 
 static void menue_taste(int sc) {
+    if(seite==MENUE_BIBLIOTHEK){lib_taste(sc);return;}
+    if(menue_n<=0)return;
     if(sc==SDL_SCANCODE_UP || sc==SDL_SCANCODE_DOWN) {
         menue_wahl=umlauf(menue_wahl,sc==SDL_SCANCODE_UP?-1:1,menue_n);
         menue_sichtbar();neu_zeichnen=true;
@@ -329,6 +585,7 @@ static void menue_taste(int sc) {
 }
 static bool gear_treffer(int x,int y) {return x>=1450 && x<1824 && y>=70 && y<158;}
 static bool menue_zeiger(int x,int y,bool klick) {
+    if(seite==MENUE_BIBLIOTHEK)return lib_pointer(x,y,klick);
     if(seite==MENUE_UPLOAD){if(klick&&y>=936){menue_back();return true;}return false;}
     if(x<MENUE_X || x>=MENUE_X+MENUE_W || y<ZEILE_Y || y>=ZEILE_Y+MENUE_MAX*ZEILE_H) return false;
     int i=menue_scroll+(y-ZEILE_Y)/ZEILE_H;
@@ -338,6 +595,7 @@ static bool menue_zeiger(int x,int y,bool klick) {
     return true;
 }
 static void menue_zeichnen(void) {
+    if(seite==MENUE_BIBLIOTHEK){lib_draw();return;}
     SDL_SetRenderDrawColor(rend,10,23,31,255);SDL_RenderClear(rend);
     schreibe(menue_titel,MENUE_X,90,90,MENUE_W,WEISS,1);
     if(seite==MENUE_UPLOAD){

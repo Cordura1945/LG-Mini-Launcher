@@ -1,5 +1,5 @@
 /*
- * Mini-Launcher 1.3 fuer LG webOS 4 (nativ, C + SDL2)
+ * Mini-Launcher 1.5.3 fuer LG webOS 4 (nativ, C + SDL2)
  *
  * Grundidee: Der Launcher zeichnet ein Bild und wartet. Er beendet sich erst,
  * wenn die bewusst gewaehlte App nachweislich vorne ist, und gibt dann seinen
@@ -30,6 +30,7 @@
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -48,8 +49,8 @@
 #define EIGENE "/media/internal/minilauncher"
 
 enum { W = 1920, H = 1080, RAND = 96, UNTEN = 72, LUECKE = 28 };
-enum { MAX_KACHELN = 8, MAX_QUELLEN = 6, SYM = 136, BILD_W = 1280, BILD_H = 720, SYM_MAX = 256 };
-#define VERSION "1.4.3"
+enum { MAX_KACHELN = 8, MAX_QUELLEN = 6, SYM = 136, BILD_W = 1280, BILD_H = 720, SYM_MAX = 512 };
+#define VERSION "1.5.4"
 #define ANIM_MS 130.0f
 #define HINWEIS_MS 10000u
 #define FRIST_MS 45000u
@@ -74,6 +75,8 @@ typedef struct {
     int n_tasten;
     Uint32 warte;    /* ms bis zur ersten Taste */
     Bild klein, gross, eigenes;
+    SDL_Rect inhalt; /* sichtbarer Teil des eigenen Bildes */
+    bool weiss;      /* eigenes Bild ist nur weiss: auf heller Kachel dunkel zeichnen */
     int sym;
     float f; /* 0 = normal, 1 = ausgewaehlt */
 } Kachel;
@@ -94,6 +97,8 @@ static int uhr_minute = -1;
 static bool schlaeft, selbsttest;
 #include "prefs.h"
 #include "fotogalerie.h"
+static void logge(const char *f, ...);
+#include "funk.h"
 static const SDL_Color TINTE = {8, 35, 45, 255}, WEISS = {255, 255, 255, 255};
 
 static const char *SYMBOLE[] = {"tv", "film", "play", "klappe", "hdmi", "regler", "app", "welt", "musik"};
@@ -165,6 +170,24 @@ static void weg(Bild *b) {
     memset(b, 0, sizeof *b);
 }
 
+/* Erkennt das mitgelieferte Bild (See, Berg, halber Mond) an zwoelf Stellen, auch als Kopie in EIGENE
+ * oder neu gespeichert. Nur dann darf der Mond darin bewegt werden. */
+static bool bild_original;
+static bool ist_original(const unsigned char *p, int w, int h) {
+    static const short S[][5] = {{887,300,255,240,214},{887,245,154,160,147},{820,260,135,143,132},{640,60,21,64,80},{640,230,94,127,129},{887,330,118,148,148},{700,330,230,179,140},{640,444,18,63,74},{640,600,19,62,76},{20,300,6,29,37},{1250,400,6,29,37},{300,240,107,132,129}};
+    if (w < 1280 || w * 9 != h * 16) return false;
+    for (size_t i = 0; i < sizeof S / sizeof *S; i++) {
+        int x = S[i][0] * w / 1280, y = S[i][1] * h / 720;
+        for (int c = 0; c < 3; c++) {
+            int s = 0;
+            for (int j = -1; j < 2; j++) for (int k = -1; k < 2; k++) s += p[((y + j) * w + x + k) * 4 + c];
+            if (abs(s / 9 - S[i][2 + c]) > 12) return false;
+        }
+    }
+    return true;
+}
+
+static SDL_Rect bild_inhalt; static bool bild_weiss; /* vom letzten lade_bild: Rand ohne Deckkraft weg, nur weiss? */
 static Bild lade_bild(const char *ordner, const char *name, int maxw, int maxh, bool verkleinern) {
     Bild b = {0};
     int n = 0, w, h, k;
@@ -199,6 +222,11 @@ static Bild lade_bild(const char *ordner, const char *name, int maxw, int maxh, 
             h = nh;
         }
     }
+    if (verkleinern) bild_original = ist_original(p, w, h);
+    { int x0 = w, y0 = h, x1 = -1, y1 = -1; bild_weiss = true;
+      for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { const unsigned char *q = p + (y * w + x) * 4;
+          if (q[3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (q[0] < 225 || q[1] < 225 || q[2] < 225) bild_weiss = false; } }
+      bild_inhalt = x1 < 0 ? (SDL_Rect){0, 0, w, h} : (SDL_Rect){x0, y0, x1 - x0 + 1, y1 - y0 + 1}; }
     for (int i = 0; i < w * h; i++) { /* RGBA-Bytes -> ARGB-Wort */
         unsigned char *q = p + i * 4;
         Uint32 v = (Uint32)q[3] << 24 | (Uint32)q[0] << 16 | (Uint32)q[1] << 8 | q[2];
@@ -531,7 +559,7 @@ static char schliess[MAX_SCHLIESS][96];
 static int n_schliess;
 
 static void darf_schliessen(const char *id) {
-    static const char *NIE[] = {"com.webos.", "com.palm.", "com.lge.", "org.webosbrew.", "airplay", "quellen", APP_ID};
+    static const char *NIE[] = {"com.webos.", "com.palm.", "com.lge.", "org.webosbrew.", "airplay", "quellen", "bibliothek", APP_ID};
     if (!id_ok(id) || strlen(id) >= sizeof schliess[0] || n_schliess >= MAX_SCHLIESS) return;
     for (size_t i = 0; i < sizeof NIE / sizeof *NIE; i++) if (!strncmp(id, NIE[i], strlen(NIE[i]))) return;
     for (int i = 0; i < n_schliess; i++) if (!strcmp(schliess[i], id)) return;
@@ -761,6 +789,7 @@ static struct {
     int geprueft;                 /* vor jeder Taste: 1 = Fernsehen ist vorne, 2 = auch der richtige Sender */
 } v;
 static int taste_weg;
+static char start_param[900]; /* Sprachbefehl fuer die naechste App, schon fuer JSON maskiert */
 static char gewollt[96]; /* zuletzt gewaehlte App, falls sie erst nach Fristende erscheint */
 static Uint32 gewollt_seit;
 static int vorne_weg; /* Q_DIREKT, nach Ablehnung Q_HOMEBREW, danach -1 */
@@ -770,6 +799,7 @@ static Uint32 banner_bis;
 
 static void lade_hintergrund(void);
 static void menue_home(void);
+static void lies_start(const char *t);
 
 static void banner(Uint32 ms, const char *f, ...) {
     char t[200];
@@ -825,12 +855,14 @@ static void beende_app(int i, int ueber, Uint32 nr) {
 }
 
 static void starte_jetzt(void) {
-    char p[160];
+    char p[1100];
     v.stand = ANFRAGE;
     v.frage_offen = false;
     v.frage_seit = SDL_GetTicks();
     if (*v.kanal) snprintf(p, sizeof p, "{\"channelId\":\"%s\"}", v.kanal); /* stellt um und holt das Fernsehbild nach vorne */
+    else if (*start_param) snprintf(p, sizeof p, "{\"id\":\"%s\",\"params\":{\"mond\":\"%s\"}}", v.id, start_param);
     else snprintf(p, sizeof p, "{\"id\":\"%s\"}", v.id);
+    start_param[0] = 0;
     if (!sende(A_START, Q_DIREKT, v.nr, *v.kanal ? SENDER "openChannel" : SAM "launch", p)) {
         vorgang_ende();
         banner(7000, "%s lässt sich gerade nicht öffnen.", v.name);
@@ -990,6 +1022,7 @@ static void verarbeite(const Antwort *r) {
             abbrechen(false);
             menue_home();
             schlaeft = panel_offen = false;
+            lies_start(r->roh);
             wahl = 0;
             lade_hintergrund();
             SDL_RaiseWindow(fenster);
@@ -1121,8 +1154,41 @@ static void pruefe_vorgang(void) {
 
 /* ------------------------------------------------------------ Aufbau */
 
+/* Das mitgelieferte Bild gibt es zweimal: von 8 bis 18 Uhr mit Sonne, sonst mit Mond. Gleiche Landschaft, gleiche Stelle. */
+enum { TAG_AB = 8, TAG_BIS = 18 };
+static bool bild_tag; /* das Tagesbild ist geladen */
+static bool ist_tag(void) {
+    const char *test = getenv("MINILAUNCHER_STUNDE");
+    time_t t = time(NULL);
+    struct tm z;
+    localtime_r(&t, &z);
+    int h = test ? atoi(test) : z.tm_hour;
+    return h >= TAG_AB && h < TAG_BIS;
+}
+static bool eigene_kopie(void) { /* liegt in EIGENE nur eine Kopie des mitgelieferten Bildes? */
+    int a = 0, b = 0;
+    unsigned char *x = lies(EIGENE, "hintergrund.jpg", &a), *y = x ? lies(appordner, "hintergrund.jpg", &b) : NULL;
+    bool gleich = x && y && a == b && !memcmp(x, y, (size_t)a);
+    free(x);
+    free(y);
+    return gleich;
+}
+/* Tastenhilfe nur kurz nach dem Erscheinen; "Einstellungen" oben rechts nur, solange ein Zeiger bewegt wird */
+enum { HILFE_MS = 8000, HILFE_AUS_MS = 1000, ZEIGER_MS = 6000 };
+static Uint32 hilfe_ab, zeiger_bis;
+static float hilfe_deck(Uint32 jetzt) {
+    Uint32 t = jetzt - hilfe_ab;
+    return t < HILFE_MS ? 1.f : t < HILFE_MS + HILFE_AUS_MS ? 1.f - (float)(t - HILFE_MS) / HILFE_AUS_MS : 0.f;
+}
+static bool zeiger_da(void) { return zeiger_bis && (Sint32)(SDL_GetTicks() - zeiger_bis) < 0; }
+static void hinweis_hoch(void) {
+    weg(&b_hoch);
+    b_hoch = text(&s_text, bild_tag ? "Hoch: Sonne  ·  Runter: Einstellungen" : "Hoch: Mond  ·  Runter: Einstellungen", 27, 0);
+}
 static void lade_hintergrund(void) {
-    if (hintergrund.t || (prefs.hintergrund>=1 && prefs.hintergrund<=3)) return;
+    if (hintergrund.t) return;
+    bild_original = bild_tag = false;
+    if (prefs.hintergrund>=1 && prefs.hintergrund<=3) return;
     if(prefs.hintergrund==7) {
         if(foto_slot<0)foto_slot=foto_exists(prefs.foto)?prefs.foto:foto_next(-1);
         for(int i=0;i<FOTO_MAX && foto_slot>=0;i++) {
@@ -1132,17 +1198,31 @@ static void lade_hintergrund(void) {
             int next=foto_next(foto_slot); if(next==foto_slot)break;foto_slot=next;
         }
         foto_bis=SDL_GetTicks()+1000u*(Uint32)wechsel_sekunden[prefs.wechsel];
-    } else if(prefs.hintergrund==8) {
-        hintergrund=lade_bild(appordner,"mond-hintergrund.jpg",1920,1080,true);
     } else if(prefs.hintergrund>=4) {
         char p[64];snprintf(p,sizeof p,"hintergrund-%d.jpg",prefs.hintergrund-3);
         hintergrund=lade_bild(EIGENE,p,1920,1080,true);
         if(!hintergrund.t){snprintf(p,sizeof p,"hintergrund-%d.png",prefs.hintergrund-3);hintergrund=lade_bild(EIGENE,p,1920,1080,true);}
     }
-    if (!hintergrund.t) hintergrund = lade_bild(EIGENE, "hintergrund.jpg", 1920, 1080, true);
-    if (!hintergrund.t) hintergrund = lade_bild(EIGENE, "hintergrund.png", 1920, 1080, true);
+    if (!hintergrund.t && !eigene_kopie()) {
+        hintergrund = lade_bild(EIGENE, "hintergrund.jpg", 1920, 1080, true);
+        if (!hintergrund.t) hintergrund = lade_bild(EIGENE, "hintergrund.png", 1920, 1080, true);
+        if (hintergrund.t && bild_original && ist_tag()) weg(&hintergrund); /* neu gespeicherte Kopie */
+    }
+    if (!hintergrund.t && ist_tag()) {
+        hintergrund = lade_bild(appordner, "tag.jpg", 1920, 1080, true);
+        bild_original = bild_tag = hintergrund.t != NULL;
+    }
     if (!hintergrund.t) hintergrund = lade_bild(appordner, "hintergrund.jpg", 1920, 1080, true);
+    hinweis_hoch();
     if (hintergrund.t) SDL_SetTextureBlendMode(hintergrund.t, SDL_BLENDMODE_NONE);
+}
+/* Um 8 und um 18 Uhr das Bild tauschen, aber nicht, waehrend Sonne oder Mond unterwegs sind */
+static void tag_wechsel_tick(Uint32 now) {
+    static Uint32 takt;
+    if (now - takt < 5000 || !hintergrund.t || !bild_original || bild_tag == ist_tag()) return;
+    takt = now;
+    logge("Hintergrund: %s", ist_tag() ? "Tag" : "Abend");
+    weg(&hintergrund); lade_hintergrund(); neu_zeichnen = true;
 }
 static void foto_wechsel_tick(Uint32 now) {
     if(prefs.hintergrund!=7||prefs.wechsel==0)return;
@@ -1181,6 +1261,45 @@ enum { LUFT = 56, ECKE = 40, QECKE = 26, PANEL_W = 660, PANEL_PAD = 34, Q_H = 10
 
 static int panel_h(void) { int z = (n_quellen + 1) / 2; return 2 * PANEL_PAD + 43 + 22 + z * Q_H + (z - 1) * Q_LUECKE; }
 
+/* Das eigene Symbol einer installierten App (wie auf LGs Startbildschirm), nur lesend aus ihrem Ordner.
+ * Nicht fuer HDMI, Einstellungen und Sender: dort bleiben die Symbole des Launchers. */
+static Bild app_symbol(const char *id) {
+    Bild b = {0};
+    if (!id_ok(id) || !strcmp(id, "quellen") || !strcmp(id, "com.palm.app.settings") || !strcmp(id, LIVE_TV) || !strcmp(id, "tv.minilauncher.app")) return b;
+    static const char *wurzel[] = {"/usr/palm/applications", "/media/cryptofs/apps/usr/palm/applications", "/media/developer/apps/usr/palm/applications", "/media/system/apps/usr/palm/applications"};
+    for (size_t w = 0; w < sizeof wurzel/sizeof *wurzel && !b.t; w++) {
+        char ordner[300];
+        snprintf(ordner, sizeof ordner, "%s/%s", wurzel[w], id);
+        int n = 0;
+        char *info = (char *)lies(ordner, "appinfo.json", &n);
+        if (!info) continue;
+        static const char *feld[] = {"\"largeIcon\"", "\"icon\""};
+        for (int f = 0; f < 2 && !b.t; f++) {
+            char *p = strstr(info, feld[f]), name[200];
+            if (!p) continue;
+            p = strchr(p + strlen(feld[f]), '"');
+            size_t l = p ? strcspn(p + 1, "\"") : 0;
+            if (!p || !l || l >= sizeof name) continue;
+            memcpy(name, p + 1, l); name[l] = 0;
+            if (strstr(name, "..") || name[0] == '/') continue; /* nur Dateien im App-Ordner */
+            b = lade_bild(ordner, name, SYM_MAX, SYM_MAX, false);
+        }
+        free(info);
+    }
+    return b;
+}
+/* Bild einer Kachel: erst eigenes PNG aus EIGENE, sonst das Original-Symbol der App, sonst das Launcher-Symbol */
+static void kachel_bild_laden(Kachel *k) {
+    weg(&k->eigenes);
+    if (*k->symbol && id_ok(k->symbol)) {
+        char n[60];
+        snprintf(n, sizeof n, "%.39s.png", k->symbol);
+        k->eigenes = lade_bild(EIGENE, n, SYM_MAX, SYM_MAX, false);
+        k->inhalt = bild_inhalt; k->weiss = bild_weiss;
+    }
+    if (!k->eigenes.t && !*k->kanal) { k->eigenes = app_symbol(k->id); k->inhalt = bild_inhalt; k->weiss = false; }
+}
+
 static void baue(void) {
     Farbe g1 = {1, 1, 1, .30f}, g2 = {1, 1, 1, .10f}, gr = {1, 1, 1, .42f}, w = {1, 1, 1, 1}, nix = {1, 1, 1, 0};
     Farbe p = {.031f, .141f, .184f, .93f}, pr = {1, 1, 1, .38f}, q = {1, 1, 1, .12f}, qr = {1, 1, 1, .30f};
@@ -1195,16 +1314,12 @@ static void baue(void) {
     b_quellen = text(&s_text, "OK zeigt die Quellen", 26, 0);
     b_zurueck = text(&s_text, "Zurück schließt", 26, 0);
     b_titel = text(&s_fett, "Quelle wählen", 36, 0);
-    b_hoch = text(&s_text, "Hoch: Mond  ·  Runter: Einstellungen", 27, 0);
+    hinweis_hoch();
     for (int i = 0; i < n_kacheln; i++) {
         Kachel *k = &kachel[i];
         k->klein = text(&s_fett, k->name, 27, 0);
         k->gross = text(&s_fett, k->name, 42, 0);
-        if (*k->symbol && !strchr(k->symbol, '/')) {
-            char n[60];
-            snprintf(n, sizeof n, "%s.png", k->symbol);
-            k->eigenes = lade_bild(EIGENE, n, SYM_MAX, SYM_MAX, false);
-        }
+        kachel_bild_laden(k);
         k->f = i == wahl;
     }
     for (int i = 0; i < n_quellen; i++) quelle[i].hell = text(&s_fett, quelle[i].name, 32, 0);
@@ -1213,14 +1328,26 @@ static void baue(void) {
 /* ------------------------------------------------------------ Mond */
 
 /* Der Assistent: Auf "Hoch" geht der Mond auf, auf "Runter" oder "Zurueck" wieder unter.
- * Reihenfolge der Ebenen: Himmel und Berg (hintergrund.jpg), Mond, noch einmal der Berg (berg.png, nur
- * der Ausschnitt vor dem Mond), Text, Kacheln. Alle Bilder dafuer gibt es nur, solange der Mond da ist. */
-enum { MOND_R = 100, SCHEIN_R = 330, BERG_X = 480, BERG_Y = 420, BERG_W = 960, BERG_H = 255, SEE_Y = 675, AUFGANG_MS = 2800, UNTERGANG_MS = 1300, MOND_PAUSE_MS = 60000 };
-static Bild m_scheibe, m_schein, m_ring[3], m_berg, m_schatten, b_gruss, b_bald;
-static bool mond_an, mond_animiert=true;
+ * Im mitgelieferten Bild steckt schon ein halber Mond hinter dem Berg. Genau der steigt auf: Erst kommt ein
+ * Stueck Himmel ueber seinen festen Platz (mond-himmel.png), dann der bewegliche Mond, dann noch einmal der
+ * Berg aus demselben Bild (mond-vorn.png). Auch die Lichtstreifen auf dem See wandern mit (mond-see.png).
+ * Vor jedem anderen Hintergrund blendet der Mond in der Mitte ein.
+ * Alle Bilder dafuer gibt es nur, solange der Mond unterwegs ist. */
+enum { GROSS_R = 106, SCHEIN_R = 330, SEE_Y = 672, AUFGANG_MS = 3200, UNTERGANG_MS = 1700, MOND_PAUSE_MS = 60000,
+       PLATZ_X = 1330, PLATZ_Y = 470, PLATZ_R = 72, PLATZ_HOF = 118, /* der Mond im Bild */
+       OBEN_X = 960, OBEN_Y = 300 };
+static Bild m_scheibe, m_schein, m_hof, m_ring[3], m_himmel, m_vorn, m_see, m_schatten, b_gruss, b_bald;
+static bool mond_an, mond_animiert=true, mond_echt; /* echt: der Mond aus dem Bild */
 static float mond_t; /* 0 = untergegangen, 1 = oben */
 static Uint32 mond_eingabe, mond_bild;
 static int mond_bilder, mond_summe, mond_laengstes;
+/* Was der Mond gerade tut. Bei einer Antwort machen die Kacheln Platz fuer den Text. */
+enum { M_RUHE, M_HOERT, M_DENKT, M_SAGT };
+enum { SAGT_ZEILEN = 7, SAGT_BREITE = 1240, SAGT_PX = 40, SAGT_H = 58 };
+static int mond_tut, n_sagt;
+static float sagt_t;         /* 0 = Kacheln, 1 = Text */
+static Bild b_sagt[SAGT_ZEILEN];
+static Uint32 sagt_bis;
 
 static Bild rund(int g, float ring) { /* ring < 0: weicher Schein, 0: Scheibe, sonst Ring dieser Breite */
     Uint32 *px = malloc((size_t)g * g * 4);
@@ -1242,19 +1369,47 @@ static Bild rund(int g, float ring) { /* ring < 0: weicher Schein, 0: Scheibe, s
     return b;
 }
 static void mond_frei(void) {
-    weg(&m_scheibe); weg(&m_schein); weg(&m_berg); weg(&m_schatten); weg(&b_gruss); weg(&b_bald);
+    weg(&m_scheibe); weg(&m_schein); weg(&m_hof); weg(&m_himmel); weg(&m_vorn); weg(&m_see); weg(&m_schatten); weg(&b_gruss); weg(&b_bald);
     for (int i = 0; i < 3; i++) weg(&m_ring[i]);
+    for (int i = 0; i < SAGT_ZEILEN; i++) weg(&b_sagt[i]);
+    n_sagt = mond_tut = 0;
+    sagt_t = 0;
     mond_an = false;
     mond_t = 0;
+}
+static float breite(Schrift *s, const char *str, size_t n, float px) {
+    float m = stbtt_ScaleForMappingEmToPixels(&s->info, px), x = 0;
+    for (const char *p = str; p < str + n && *p;) { int adv, lsb; stbtt_GetCodepointHMetrics(&s->info, zeichen(&p), &adv, &lsb); x += adv * m; }
+    return x;
+}
+static void mond_zeile(const char *gross, const char *klein) { /* die beiden Zeilen unter dem Mond */
+    char t[500];
+    if (gross) { weg(&b_gruss); b_gruss = text(&s_fett, gross, 54, 0); }
+    snprintf(t, sizeof t, "%s", klein);
+    while (breite(&s_text, t, strlen(t), 30) > 1300) { /* kuerzen, ohne ein Zeichen zu zerschneiden */
+        size_t n = strlen(t) - 3;
+        while (n && ((unsigned char)t[n] & 0xC0) == 0x80) n--;
+        strcpy(t + n, "…");
+        if (n < 4) break;
+    }
+    weg(&b_bald);
+    b_bald = text(&s_text, t, 30, 0);
+    neu_zeichnen = true;
 }
 static void mond_auf(void) {
     static const int R[] = {142, 188, 238}, B[] = {5, 4, 3};
     Uint32 t0 = SDL_GetTicks();
     if (!m_scheibe.t) {
-        m_scheibe = rund(2 * MOND_R + 16, 0);
+        m_scheibe = rund(2 * GROSS_R + 4, 0);
         m_schein = rund(160, -1);
         for (int i = 0; i < 3; i++) m_ring[i] = rund(2 * R[i], (float)B[i]);
-        if (prefs.hintergrund==8 && hintergrund.t) m_berg = lade_bild(appordner, "mond-berg.png", 1280, 720, false);
+        if (hintergrund.t && bild_original) {
+            m_hof = rund(2 * PLATZ_HOF + 2, 0);
+            m_himmel = lade_bild(appordner, bild_tag ? "tag-himmel.png" : "mond-himmel.png", 1280, 720, false);
+            m_vorn = lade_bild(appordner, bild_tag ? "tag-vorn.png" : "mond-vorn.png", 1280, 720, false);
+            m_see = lade_bild(appordner, bild_tag ? "tag-see.png" : "mond-see.png", 1280, 720, false);
+        }
+        mond_echt = m_hof.t && m_himmel.t && m_vorn.t && m_see.t;
         Uint32 px[64];
         for (int i = 0; i < 64; i++) { float p = i / 63.f, a = p < .45f ? p / .45f : (1 - p) / .55f; px[i] = (Uint32)(a * .62f * 255) << 24 | 0x061D26; }
         m_schatten = textur(px, 1, 64);
@@ -1262,9 +1417,9 @@ static void mond_auf(void) {
         struct tm z;
         localtime_r(&t, &z);
         b_gruss = text(&s_fett, z.tm_hour < 5 || z.tm_hour > 22 ? "Gute Nacht" : z.tm_hour < 11 ? "Guten Morgen" : z.tm_hour < 18 ? "Guten Tag" : "Guten Abend", 54, 0);
-        b_bald = text(&s_text, "Sprachassistent noch nicht verfügbar", 30, 0);
-        logge("Mond geht auf, Bilder in %u ms erzeugt%s", SDL_GetTicks() - t0, m_berg.t ? ", Mondlandschaft" : ", aktueller Hintergrund");
+        logge("Mond geht auf, Bilder in %u ms erzeugt%s", SDL_GetTicks() - t0, mond_echt ? bild_tag ? ", Sonne aus dem Bild" : ", Mond aus dem Bild" : ", anderer Hintergrund");
     }
+    if (!mond_an) { mond_tut = M_RUHE; mond_zeile(NULL, funk_lage() == FUNK_AUS ? "Alexa ist noch nicht verbunden" : funk_lage() == FUNK_FEHLER ? "Keine Verbindung zur Mond-Brücke" : "Sag: Alexa, öffne Luna Control"); }
     mond_an = mond_animiert = true; /* auch nach einem Ruckler am Start noch einmal versuchen */
     mond_eingabe = SDL_GetTicks();
     mond_bilder = mond_summe = mond_laengstes = 0;
@@ -1277,39 +1432,119 @@ static void mond_unter(void) {
     if (mond_bilder) logge("Mond: %d Bilder, im Mittel %d ms, laengstes %d ms", mond_bilder, mond_summe / mond_bilder, mond_laengstes);
     if(mond_t<=0)mond_frei();
 }
-static float mond_hoehe(void) { float r = 1 - klemm(mond_t); return 1 - r * r * r; } /* erst zuegig, oben langsam */
+static float weich(float t) { t = klemm(t); return t * t * (3 - 2 * t); }
+static float mond_hoehe(void) {
+    if (mond_echt) return weich(mond_t);            /* loest sich sanft von seinem Platz */
+    float r = 1 - klemm(mond_t); return 1 - r * r * r; /* erst zuegig, oben langsam */
+}
+static const SDL_Color LICHT_MOND = {255, 230, 196, 255}, LICHT_SONNE = {255, 242, 174, 255};
 static void strich(int x, int y, int b, int h, float deck) { /* Mondlicht auf dem See */
     SDL_Rect z = {x - b / 2, y, b, h};
     SDL_SetRenderDrawBlendMode(rend, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(rend, 255, 230, 196, (Uint8)(klemm(deck) * 255));
+    SDL_Color l = bild_tag ? LICHT_SONNE : LICHT_MOND;
+    SDL_SetRenderDrawColor(rend, l.r, l.g, l.b, (Uint8)(klemm(deck) * 255));
     SDL_RenderFillRect(rend, &z);
     SDL_SetRenderDrawBlendMode(rend, SDL_BLENDMODE_NONE);
 }
 static void male_mond(void) {
     static const float TAKT[] = {.62f, .81f, 1.05f}, DECK[] = {.75f, .5f, .32f};
-    float e = mond_hoehe(), zeit = SDL_GetTicks() % 1000000 / 1000.f, g = 1.08f - .08f * e;
-    float oben = klemm((mond_t - .62f) / .3f); /* Ringe, Text und Mondlicht erst, wenn er oben ist */
-    int x = (int)(960 - 90 * (1 - e) + .5f), y = (int)(628 - 328 * e + .5f), r = (int)(MOND_R * g * (MOND_R + 8) / MOND_R + .5f);
-    float da = m_berg.t ? 1 : klemm(e * 2 - .5f); /* ohne Berg davor blendet er ein */
-    float warm = klemm((e - .5f) / .46f); /* am Horizont orange, oben hell */
-    warm = warm * warm * (3 - 2 * warm);
-    SDL_Color mond = {255, (Uint8)(182 + 58 * warm), (Uint8)(128 + 86 * warm), 255}, schein = {255, 227, 189, 255}, ring = {255, 240, 214, 255};
+    float e = mond_hoehe(), zeit = SDL_GetTicks() % 1000000 / 1000.f, fx, fy, fr, da, licht;
+    float oben = klemm((mond_t - .66f) / .28f); /* Ringe, Text und Mondlicht erst, wenn er oben ist */
+    SDL_Color mond = {255, 240, 214, 255}, schein = {255, 227, 189, 255}, ring = {255, 240, 214, 255};
+    SDL_Color hof = schein;
+    if (mond_echt && bild_tag) { /* die Sonne aus dem Tagesbild */
+        SDL_Color sonne = {255, 243, 173, 255}, warm = {255, 231, 163, 255}, hell = {255, 247, 205, 255};
+        mond = sonne; hof = warm; schein = warm; ring = hell;
+    }
+    if (mond_echt) { /* Bogen: erst hinter dem Berg hoch, dann zur Mitte */
+        float u = 1 - e, a = u * u, b = 2 * u * e, c = e * e;
+        fx = a * PLATZ_X + b * (PLATZ_X + 10) + c * OBEN_X;
+        fy = a * PLATZ_Y + b * (OBEN_Y - 15) + c * OBEN_Y;
+        fr = PLATZ_R + (GROSS_R - PLATZ_R) * e;
+        da = 1; licht = e;
+    } else { /* anderer Hintergrund: in der Mitte einblenden */
+        float warm = weich((e - .5f) / .46f); /* unten orange, oben hell */
+        fx = OBEN_X - 90 * (1 - e); fy = OBEN_Y + 328 * (1 - e); fr = GROSS_R * (1.08f - .08f * e);
+        da = klemm(e * 2 - .5f); licht = .55f + .45f * e;
+        mond.g = (Uint8)(182 + 58 * warm); mond.b = (Uint8)(128 + 86 * warm);
+    }
+    int x = (int)(fx + .5f), y = (int)(fy + .5f), r = (int)(fr * 1.005f + .5f); /* 1.005: weicher Rand der Scheibe */
     SDL_Rect nur = {0, 0, W, SEE_Y};
+    if (mond_echt) male(m_himmel, 1200, 339, 264, 156, WEISS, 1);
     SDL_RenderSetClipRect(rend, &nur);
-    int s = (int)(SCHEIN_R * g * (mond_animiert ? 1 + .03f * sinf(zeit * 1.4f) : 1));
-    male(m_schein, x - s, y - s, 2 * s, 2 * s, schein, (.55f + .45f * e) * da);
+    int s = (int)(SCHEIN_R * fr / GROSS_R * (mond_animiert ? 1 + .03f * sinf(zeit * 1.4f) : 1));
+    male(m_schein, x - s, y - s, 2 * s, 2 * s, schein, licht * da);
+    if (mond_echt) { /* der Hof aus dem Bild geht in den Schein ueber */
+        int q = (int)(PLATZ_HOF * 1.005f * fr / PLATZ_R + .5f);
+        male(m_hof, x - q, y - q, 2 * q, 2 * q, hof, (bild_tag ? .32f : .28f) * klemm(1 - 1.5f * e));
+    }
     for (int i = 0; i < 3; i++) {
-        int q = (int)(m_ring[i].w / 2.f * (mond_animiert ? 1 + .09f * sinf(zeit * 3.1416f / TAKT[i] + i) : 1));
-        male(m_ring[i], x - q, y - q, 2 * q, 2 * q, ring, DECK[i] * oben);
+        float w = .09f * sinf(zeit * 3.1416f / TAKT[i] + i), d = DECK[i];
+        if (mond_tut == M_HOERT) { w *= 1.5f; d *= 1.25f; }            /* lebhaft: ich hoere zu */
+        else if (mond_tut == M_DENKT) {                                /* Wellen laufen nach aussen */
+            float p = fmodf(zeit * .7f + i / 3.f, 1);
+            w = (GROSS_R + 10 + 150 * p) / (m_ring[i].w / 2.f) - 1;
+            d = .8f * (1 - p);
+        } else if (mond_tut == M_SAGT) { w *= .4f; d *= .6f; }
+        int q = (int)(m_ring[i].w / 2.f * (mond_animiert ? 1 + w : 1));
+        male(m_ring[i], x - q, y - q, 2 * q, 2 * q, ring, klemm(d) * oben);
     }
     male(m_scheibe, x - r, y - r, 2 * r, 2 * r, mond, da);
     SDL_RenderSetClipRect(rend, NULL);
-    male(m_berg, BERG_X, BERG_Y, BERG_W, BERG_H, WEISS, 1);
-    if(m_berg.t) strich(960, 688, 230 + (int)(14 * sinf(zeit * 1.3f)), 4, .9f * oben);
-    if(m_berg.t) strich(960, 699, 270 + (int)(18 * sinf(zeit * 1.0f + 1)), 4, .68f * oben);
-    male(m_schatten, 0, 440, W, 290, WEISS, oben);
-    schreibe(b_gruss, (W - b_gruss.w) / 2 + 2, 548, 64, 0, WEISS, oben);
-    schreibe(b_bald, (W - b_bald.w) / 2 + 2, 616, 40, 0, WEISS, oben * .9f);
+    if (mond_echt) {
+        float w = mond_animiert ? e : 0;
+        male(m_vorn, 600, 435, 1050, 237, WEISS, 1);
+        male(m_see, 1140, 675, 384, 48, WEISS, 1);
+        strich(x - 31, 683, 230 + (int)(14 * w * sinf(zeit * 1.3f)), 4, (1 - sagt_t) * .75f);
+        strich(x + 13, 694, 280 + (int)(18 * w * sinf(zeit * 1.0f + 1)), 4, (1 - sagt_t) * .60f);
+        strich(x - 37, 706, 200 + (int)(12 * w * sinf(zeit * 1.6f + 2)), 4, (1 - sagt_t) * .45f);
+    }
+    male(m_schatten, 0, 440, W, 290, WEISS, oben * (1 - sagt_t) * (bild_tag ? .7f : 1));
+    if (sagt_t > 0) { /* Verlauf nach unten, damit der Text vor jedem Hintergrund lesbar ist */
+        SDL_Rect q = {0, 0, 1, 28}, z = {0, 470, W, 130}, u = {0, 600, W, H - 600};
+        SDL_SetTextureColorMod(m_schatten.t, 255, 255, 255);
+        SDL_SetTextureAlphaMod(m_schatten.t, (Uint8)(255 * oben * sagt_t));
+        SDL_RenderCopy(rend, m_schatten.t, &q, &z);
+        SDL_SetRenderDrawBlendMode(rend, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(rend, 6, 29, 38, (Uint8)(158 * oben * sagt_t));
+        SDL_RenderFillRect(rend, &u);
+        SDL_SetRenderDrawBlendMode(rend, SDL_BLENDMODE_NONE);
+    }
+    schreibe(b_gruss, (W - b_gruss.w) / 2 + 2, 548, 64, 0, WEISS, oben * (1 - sagt_t));
+    schreibe(b_bald, (W - b_bald.w) / 2 + 2, 616 - (int)(40 * sagt_t), 40, 0, ring, oben * .9f);
+    for (int i = 0; i < n_sagt; i++) schreibe(b_sagt[i], (W - b_sagt[i].w) / 2 + 2, 646 + i * SAGT_H, SAGT_H, 0, WEISS, oben * sagt_t);
+}
+
+static void mond_sagt(const char *frage, const char *t) { /* Antwort umbrechen und anzeigen */
+    mond_auf();
+    for (int i = 0; i < SAGT_ZEILEN; i++) weg(&b_sagt[i]);
+    n_sagt = 0;
+    const char *p = t;
+    while (*p && n_sagt < SAGT_ZEILEN) {
+        while (*p == ' ') p++;
+        size_t n = 0, gut = 0;
+        for (;;) { /* Wort fuer Wort, solange es passt */
+            size_t k = n;
+            while (p[k] == ' ') k++;
+            while (p[k] && p[k] != ' ') k++;
+            if (breite(&s_text, p, k, SAGT_PX) > SAGT_BREITE) break;
+            gut = n = k;
+            if (!p[k]) break;
+        }
+        if (!gut) { /* ein einzelnes Wort ist zu lang */
+            while (p[gut] && breite(&s_text, p, gut + 1, SAGT_PX) < SAGT_BREITE) gut++;
+            while (gut && ((unsigned char)p[gut] & 0xC0) == 0x80) gut--;
+            if (!gut) break;
+        }
+        char z[600];
+        bool mehr = n_sagt == SAGT_ZEILEN - 1 && p[gut];
+        snprintf(z, sizeof z, "%.*s%s", (int)(gut < 580 ? gut : 580), p, mehr ? " …" : "");
+        b_sagt[n_sagt++] = text(&s_text, z, SAGT_PX, 0);
+        p += gut;
+    }
+    mond_tut = M_SAGT;
+    mond_zeile(NULL, frage);
+    sagt_bis = (SDL_GetTicks() + 9000 + (Uint32)strlen(t) * 75) | 1;
 }
 
 /* ------------------------------------------------------------ Zeichnen */
@@ -1331,6 +1566,16 @@ static SDL_Rect quelle_feld(int i) {
     return r;
 }
 
+/* Eigenes Bild als Logo: so gross wie moeglich in der Flaeche, Seitenverhaeltnis bleibt */
+static void male_logo(const Kachel *k, int x, int y, int w, int h, SDL_Color c, float deck) {
+    if (!k->eigenes.t || deck <= .01f || k->inhalt.w <= 0 || k->inhalt.h <= 0) return;
+    float s = fminf((float)w / k->inhalt.w, (float)h / k->inhalt.h);
+    int zw = (int)(k->inhalt.w * s), zh = (int)(k->inhalt.h * s);
+    SDL_Rect z = {x + (w - zw) / 2, y + (h - zh) / 2, zw, zh};
+    SDL_SetTextureColorMod(k->eigenes.t, c.r, c.g, c.b);
+    SDL_SetTextureAlphaMod(k->eigenes.t, (Uint8)(klemm(deck) * 255 + .5f));
+    SDL_RenderCopy(rend, k->eigenes.t, &k->inhalt, &z);
+}
 static void male_symbol(const Kachel *k, int x, int y, int g, SDL_Color c, float deck) {
     if (k->eigenes.t) { male(k->eigenes, x, y, g, g, WEISS, deck); return; }
     if (!symbole.t) return;
@@ -1366,14 +1611,19 @@ static void zeichne(void) {
     }
     if(mond_t>0)male_mond();
     else if(!b_banner.t&&!panel_offen&&!selbsttest)
-        schreibe(b_hoch,(W-b_hoch.w)/2,604,40,0,WEISS,.85f);
+        { float hd = selbsttest ? 1.f : hilfe_deck(SDL_GetTicks()); if (hd > 0) schreibe(b_hoch,(W-b_hoch.w)/2,604,40,0,WEISS,.85f*hd); }
     if(prefs.uhr) {
+        if (bild_tag) { /* auf dem hellen Himmel ein zarter Schatten */
+            schreibe(b_uhr, 98, 75, 148, 0, TINTE, .30f);
+            schreibe(b_datum, 98, 232, 44, 0, TINTE, .55f);
+        }
         schreibe(b_uhr, 96, 72, 148, 0, WEISS, 1);
         schreibe(b_datum, 96, 230, 44, 0, WEISS, 1);
     }
-    if(!selbsttest) schreibe(b_gear,1465,70,88,355,WEISS,1);
-    float hier=1-.45f*mond_hoehe();
-    for (int i = 0; i < n_kacheln; i++) {
+    if(!selbsttest && zeiger_da() && bild_tag) schreibe(b_gear,1467,72,88,355,TINTE,.45f);
+    if(!selbsttest && zeiger_da()) schreibe(b_gear,1465,70,88,355,WEISS,1);
+    float hier=(1-.45f*mond_hoehe())*(1-sagt_t);
+    for (int i = 0; i < n_kacheln && hier > .01f; i++) {
         Kachel *k = &kachel[i];
         SDL_Rect r = kachel_feld(i);
         bool offen = panel_offen && i == wahl;
@@ -1390,9 +1640,14 @@ static void zeichne(void) {
         male9(t_hell, LUFT, ECKE, r.x, r.y, r.w, r.h, hier*hell);
         if (offen) male9(t_rahmen, 0, ECKE, r.x, r.y, r.w, r.h, hier);
         SDL_Color vorn = offen ? WEISS : TINTE;
-        male_symbol(k, sx, sy, sym, WEISS, hier*(1 - hell));
-        if (!k->eigenes.t) male_symbol(k, sx, sy, sym, TINTE, hier*hell);
-        else if (hell > 0) male_symbol(k, sx, sy, sym, WEISS, hier*hell);
+        if (k->eigenes.t) { /* eigenes Logo: ganze Kachelbreite, oberhalb von Name und Hinweis */
+            int lh = unten - hint_h - space - title_h - space - sy;
+            male_logo(k, sx, sy, txt_w, lh, WEISS, hier*(1 - hell));
+            if (hell > 0) male_logo(k, sx, sy, txt_w, lh, k->weiss ? TINTE : WEISS, hier*hell);
+        } else {
+            male_symbol(k, sx, sy, sym, WEISS, hier*(1 - hell));
+            male_symbol(k, sx, sy, sym, TINTE, hier*hell);
+        }
         schreibe_passend(k->klein,r.x+pad,unten-title_h,txt_w,title_h,WEISS,hier*(1-f));
         schreibe_passend(k->gross,r.x+pad,unten-hint_h-space-title_h,txt_w,title_h,vorn,hier*f);
         bool q = !strcmp(k->id, "quellen");
@@ -1433,8 +1688,86 @@ static void oeffne(void) {
     Kachel *k = &kachel[wahl];
     if (!strcmp(k->id, "quellen")) {
         if (n_quellen) { panel_offen = true; neu_zeichnen = true; }
-    } else if(!strcmp(k->id,"com.palm.app.settings") && v.stand==RUHE) menue_oeffnen();
+    } else if(!strcmp(k->id,"bibliothek") && v.stand==RUHE) menue_wechsel(MENUE_BIBLIOTHEK);
+    else if(!strcmp(k->id,"com.palm.app.settings") && v.stand==RUHE) menue_oeffnen();
     else starte(k->id, k->name, k->bleibt, k);
+}
+
+/* ------------------------------------------------------------ Sprachbefehle */
+
+static void maskiere(char *z, size_t n, const char *t) { /* fuer JSON, das noch einmal in einem Text steckt */
+    size_t i = 0;
+    for (; *t && i + 2 < n; t++) { if ((unsigned char)*t < 32) continue; if (*t == '"' || *t == '\\') z[i++] = '\\'; z[i++] = *t; }
+    z[i] = 0;
+}
+static char mond_start[300]; /* Befehl, den Mini-IPTV beim Oeffnen mitgegeben hat: {"mond":"app Netflix"} */
+static void lies_start(const char *t) {
+    const char *p = strstr(t, "\"mond\"");
+    if (!p) return;
+    p += 6;
+    while (*p == ' ' || *p == ':') p++;
+    if (*p++ != '"') return;
+    size_t n = strcspn(p, "\"\\");
+    if (p[n] == '"' && n < sizeof mond_start) { memcpy(mond_start, p, n); mond_start[n] = 0; }
+}
+/* Alexa liefert Abkuerzungen buchstabiert ("r t l"): einzelne Buchstaben zu "RTL" zusammenziehen */
+static void abkuerzung(char *z, size_t n, const char *w) {
+    size_t o = 0;
+    const char *p = w;
+    while (*p && o + 1 < n) {
+        const char *q = p; int k = 0; /* Folge einzelner Zeichen "x y z" */
+        while (isalnum((unsigned char)q[0]) && (q == w || q[-1] == ' ') && (!q[1] || q[1] == ' ')) { k++; q += q[1] ? 2 : 1; if (!*q || !(isalnum((unsigned char)q[0]) && (!q[1] || q[1] == ' '))) break; }
+        if (k >= 2) {
+            for (const char *r = p; r < q && *r && o + 1 < n; r++) if (*r != ' ') z[o++] = (char)toupper((unsigned char)*r);
+            if (q > p && q[-1] == ' ' && o + 1 < n) z[o++] = ' '; /* Leerzeichen zum naechsten Wort bleibt */
+            p = q;
+            continue;
+        }
+        z[o++] = *p++;
+    }
+    z[o] = 0;
+}
+static bool ist_iptv(const char *w) { return !strcasecmp(w, "Mini-IPTV") || !strcasecmp(w, "Luna IPTV") || !strcasecmp(w, "Mini IPTV"); }
+static void mond_befehl(const Befehl *b) {
+    char t[500], wert[200];
+    abkuerzung(wert, sizeof wert, b->wert);
+    if (schlaeft || selbsttest) return; /* ein anderer Befehl kommt hier nicht an, der Faden ruht dann */
+    if (!strcmp(b->art, "hallo") || !strcmp(b->art, "denkt") || !strcmp(b->art, "zeige")) {
+        if (v.stand != RUHE) return;
+        if (seite != MENUE_AUS) menue_home();
+        panel_offen = false;
+        if (*b->art == 'z') { mond_sagt(b->frage, b->wert); return; }
+        bool denkt = *b->art == 'd';
+        mond_auf();
+        mond_tut = denkt ? M_DENKT : M_HOERT;
+        mond_zeile(denkt ? "Moment" : "Ich höre zu", denkt ? b->frage : "Zum Beispiel: Spiele RTL  ·  Was läuft um 20:15?  ·  Öffne Netflix");
+        return;
+    }
+    if (v.stand != RUHE) { funk_antworte(b->nr, "Es wird gerade noch etwas geöffnet. Sag es bitte gleich noch einmal."); return; }
+    if (!strcmp(b->art, "app")) {
+        if (!strcmp(b->wert, "Mini-Launcher")) { menue_home(); funk_antworte(b->nr, "Du bist schon auf der Startseite."); return; }
+        int i = 0;
+        while (i < n_kacheln && strcasecmp(kachel[i].name, b->wert) && !(ist_iptv(b->wert) && !strcmp(kachel[i].id, "tv.miniiptv.app"))) i++;
+        if (i == n_kacheln) { snprintf(t, sizeof t, "Für %.80s gibt es keine Kachel im Launcher.", b->wert); funk_antworte(b->nr, t); return; }
+        snprintf(t, sizeof t, strcmp(kachel[i].id, "quellen") ? "Ich öffne %s." : "Wähle am Fernseher den Anschluss aus.", kachel[i].name);
+        menue_home();
+        panel_offen = false;
+        for (int k = 0; k < n_kacheln; k++) kachel[k].f = k == i;
+        wahl = i;
+        neu_zeichnen = true;
+        funk_antworte(b->nr, t);
+        oeffne();
+        return;
+    }
+    if (!strcmp(b->art, "sender")) snprintf(t, sizeof t, "Ich öffne Luna IPTV und schalte auf %.80s.", wert);
+    else if (!strcmp(b->art, "film") || !strcmp(b->art, "serie")) snprintf(t, sizeof t, "Ich öffne Luna IPTV und suche %.80s.", wert);
+    else snprintf(t, sizeof t, "Ich öffne Luna IPTV, die Antwort steht gleich auf dem Fernseher.");
+    if (!strcmp(b->art, "taste") && strcmp(b->wert, "programm") && strcmp(b->wert, "liste")) { funk_antworte(b->nr, "Das klappt, sobald Luna IPTV offen ist."); return; }
+    funk_antworte(b->nr, t);
+    menue_home();
+    snprintf(t, sizeof t, "%.15s %.400s", b->art, b->wert);
+    maskiere(start_param, sizeof start_param, t);
+    starte("tv.miniiptv.app", "Luna IPTV", false, NULL);
 }
 
 static void schliesse_panel(void) { if (panel_offen) { panel_offen = false; neu_zeichnen = true; } }
@@ -1508,7 +1841,7 @@ static bool drin(SDL_Rect r, int x, int y) { return x >= r.x && y >= r.y && x < 
 
 static bool zeiger(int x, int y) { /* Zeiger der Magic Remote; true = auf etwas Anklickbarem */
     if(seite!=MENUE_AUS)return menue_zeiger(x,y,false);
-    if(gear_treffer(x,y)&&!selbsttest&&v.stand==RUHE)return true;
+    if(gear_treffer(x,y)&&zeiger_da()&&!selbsttest&&v.stand==RUHE)return true;
     if (panel_offen)
         for (int i = 0; i < n_quellen; i++)
             if (drin(quelle_feld(i), x, y)) {
@@ -1535,6 +1868,7 @@ static void schlafe(void) {
 static void wache(void) {
     if (schlaeft) {
         schlaeft = false;
+        hilfe_ab = SDL_GetTicks();
         if (!ladebild()) lade_hintergrund();
         logge("Wieder sichtbar");
     }
@@ -1554,6 +1888,7 @@ int main(int argc, char **argv) {
     setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 0); /* Deutschland, Sommerzeit automatisch */
     finde_appordner(argv[0]);
     selbsttest = argc > 1 && strstr(argv[1], "selbsttest");
+    if (argc > 1) lies_start(argv[1]);
 
     SDL_version sv;
     SDL_GetVersion(&sv);
@@ -1589,11 +1924,25 @@ int main(int argc, char **argv) {
     int erstes_bild = seit_prozessstart();
     logge("Erstes Bild nach %d ms", erstes_bild);
     luna_start(); /* erst nach dem ersten Bild, damit es nicht darauf warten muss */
+    if (!selbsttest) {
+        char ca[600], info[700] = "";
+        snprintf(ca, sizeof ca, "%s/mond-ca.pem", appordner);
+        for (int i = 0; i < n_kacheln; i++) snprintf(info + strlen(info), sizeof info - strlen(info), "app=%s\n", kachel[i].name);
+        funk_start("launcher", ca, info);
+    }
 
     Uint32 beginn = SDL_GetTicks(), letzte = beginn, eingabe = beginn, weg_seit = 0, verdeckt_seit = 0;
+    hilfe_ab = beginn;
     int langsam = 0;
     bool gemessen = false, animiert = true;
     while (laeuft) {
+        funk_an(!schlaeft && (v.stand == RUHE || v.bleibt));
+        Befehl befehl;
+        if (*mond_start && !schlaeft && v.stand == RUHE) {
+            memset(&befehl, 0, sizeof befehl);
+            if (sscanf(mond_start, "%15[a-z] %200[^\n]", befehl.art, befehl.wert) == 2 && !strcmp(befehl.art, "app")) mond_befehl(&befehl);
+            mond_start[0] = 0;
+        } else if (funk_befehl(&befehl)) mond_befehl(&befehl);
         SDL_Event e;
         bool ereignisse = false;
         while (SDL_PollEvent(&e)) {
@@ -1607,14 +1956,14 @@ int main(int argc, char **argv) {
             switch (e.type) {
             case SDL_QUIT: laeuft = false; break;
             case SDL_KEYDOWN: taste(tastennummer(&e)); break;
-            case SDL_MOUSEMOTION: if (!ladebild()&&!mond_an&&mond_t<=0) zeiger(e.motion.x, e.motion.y); break;
+            case SDL_MOUSEMOTION: if (!zeiger_da()) neu_zeichnen = true; zeiger_bis = (SDL_GetTicks() + ZEIGER_MS) | 1; if (!ladebild()&&!mond_an&&mond_t<=0) zeiger(e.motion.x, e.motion.y); break;
             case SDL_MOUSEBUTTONDOWN:
                 if (selbsttest) logge("Klick %d,%d", e.button.x, e.button.y);
                 if (!ladebild() && e.button.button == SDL_BUTTON_LEFT) {
                     banner_weg();
                     if(mond_an||mond_t>0)mond_unter();
                     else if(seite!=MENUE_AUS) {if(v.stand==RUHE)menue_zeiger(e.button.x,e.button.y,true);}
-                    else if(gear_treffer(e.button.x,e.button.y)&&!selbsttest&&v.stand==RUHE)menue_oeffnen();
+                    else if(gear_treffer(e.button.x,e.button.y)&&zeiger_da()&&!selbsttest&&v.stand==RUHE)menue_oeffnen();
                     else if (zeiger(e.button.x, e.button.y)) oeffne(); else schliesse_panel();
                 }
                 break;
@@ -1652,7 +2001,7 @@ int main(int argc, char **argv) {
                 menue_bauen();
             }else if(got<0)feedback(foto_error);
         }
-        if(seite==MENUE_AUS && !schlaeft && v.stand==RUHE && !mond_an && mond_t<=0)foto_wechsel_tick(jetzt);
+        if(seite==MENUE_AUS && !schlaeft && v.stand==RUHE && !mond_an && mond_t<=0){foto_wechsel_tick(jetzt);tag_wechsel_tick(jetzt);}
         if (banner_bis && (Sint32)(jetzt - banner_bis) > 0) { banner_bis = 0; banner_weg(); }
         if (!gemessen && jetzt - beginn > 1500) {
             gemessen = true;
@@ -1682,8 +2031,15 @@ int main(int argc, char **argv) {
             if(mond_animiert && d>.04f)d=.04f;
             if(mond_t!=ziel){mond_t=mond_an?klemm(mond_t+d):klemm(mond_t-d);bewegt=true;}
             else if(mond_animiert && jetzt-mond_bild>=40)bewegt=true;
-            if(mond_an && jetzt-mond_eingabe>MOND_PAUSE_MS)mond_unter();
+            float s=mond_an&&mond_tut==M_SAGT;
+            if(sagt_t!=s) { float k=mond_animiert?(jetzt-letzte)/450.f:1; if(k>.1f&&mond_animiert)k=.1f; sagt_t=s>sagt_t?fminf(s,sagt_t+k):fmaxf(s,sagt_t-k); bewegt=true; }
+            if(mond_an && (mond_tut==M_SAGT ? (Sint32)(jetzt-sagt_bis)>=0 : jetzt-mond_eingabe>(mond_tut?25000u:(Uint32)MOND_PAUSE_MS)))mond_unter();
             if(!mond_an && mond_t<=0){mond_frei();neu_zeichnen=true;}
+        }
+        if (!schlaeft && seite==MENUE_AUS) {
+            Uint32 t = jetzt - hilfe_ab;
+            if (t >= HILFE_MS && t < HILFE_MS + HILFE_AUS_MS + 100) bewegt = true; /* sanft ausblenden */
+            if (zeiger_bis && (Sint32)(jetzt - zeiger_bis) >= 0) { zeiger_bis = 0; neu_zeichnen = true; }
         }
         letzte = jetzt;
         if (laeuft && !schlaeft && (bewegt || neu_zeichnen)) {
@@ -1704,6 +2060,7 @@ int main(int argc, char **argv) {
     miss("beendet", v.nr, "-", (int)(SDL_GetTicks() - beginn));
     SDL_DestroyRenderer(rend);
     SDL_DestroyWindow(fenster);
+    if (!funk_ende()) _exit(0);
     SDL_Quit();
     return 0;
 }

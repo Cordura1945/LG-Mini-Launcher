@@ -1,2 +1,55 @@
-# Mini-Launcher 1.4.3
-Native ARMv7 webOS launcher. QR gallery, persistent private settings and optional moon animation merged from supplied 1.4 source. Artwork is installed separately from the user-provided package. No jail/firmware changes. Build: GitHub Actions. QR library: Nayuki (MIT).
+# 🌙 Luna Launcher
+
+**Ein schlanker, nativer Home-Launcher für ältere LG webOS-Fernseher.**
+
+Luna ersetzt die Startoberfläche, nicht die Firmware. Eine ruhige Landschaft, direkte App-Starts und Fernbedienungsnavigation stehen im Mittelpunkt. Entwickelt für ältere Geräte mit wenig Arbeitsspeicher.
+
+## Download – 1.5.4 Public Beta
+
+- [Launcher-IPK herunterladen](downloads/tv.minilauncher.app_1.5.4_arm.ipk)
+- [Installations- und Diagnosewerkzeug (Python)](tools/luna-launcher.py)
+- [SHA-256-Prüfsumme](downloads/SHA256SUMS)
+- [Installation Schritt für Schritt](docs/INSTALLATION.md)
+- [Optionale Alexa-Steuerung: Cloudflare und Amazon einrichten](docs/ALEXA.md)
+
+**Voraussetzungen:** Bereits gerooteter LG-TV mit webOS 4.x, ARMv7, Homebrew Channel und optional Home Chooser. Der Installer rootet nicht. Erst als normale App testen, dann freiwillig als Home wählen. Diese erste öffentliche Beta ist kein universell geprüfter Ersatz für LG Home.
+
+## Funktionen
+
+- Native C-/SDL2-Oberfläche, keine permanente Web-App für den Launcher.
+- Sechs Startkacheln; Apps über die Bibliothek entdecken und anheften. HDMI-Quellenauswahl, LG-Einstellungen und verfügbare Stores.
+- Tag-/Nachtlandschaft, Sonne und Mond, einstellbare Kachelgröße, Farben und Uhr.
+- Hintergrundgalerie: Fotos per QR-Code aus dem eigenen WLAN übertragen; Bildwechsel in 20, 40 oder 60 Sekunden.
+- Optionale Sprachsteuerung: Alexa-Skill „Fernseh Mond“ mit eigener Cloudflare-Brücke. Mondanzeige beim Zuhören und Antworten.
+- Diagnose und lokale Protokolle; kein automatischer Austausch der LG-Systemkomponenten.
+
+IPTV, EPG und Senderbefehle setzen eine separat erhältliche kompatible IPTV-App und rechtmäßig nutzbare Quellen voraus. Dieses Paket enthält weder IPTV-Software noch Senderlisten, Abos oder Streaming-Zugangsdaten. Die Kacheln verwenden vorhandene App-Symbole, sofern verfügbar; keine Drittanbieter-Logo-Sammlung.
+
+## Leistungswerte
+
+Messung auf einem älteren LG mit webOS 4.x, ARMv7 und ca. 843 MiB nutzbarem RAM (Launcher 1.5.4, 18.12.2026):
+
+| Messgröße | Beobachtung |
+|---|---:|
+| Erstes Bild ab Prozessstart | ca. 1,05 s |
+| Residenter Speicher (Momentaufnahme) | ca. 40,5 MiB |
+| PSS (beim Start) | ca. 9,4 MiB |
+| Prozess-Swap (Momentaufnahme) | 0 KiB |
+| Peak-RSS (spätere Momentaufnahme) | ca. 48,6 MiB |
+| CPU-Leerlauf (gesamter TV, kurze Messung) | ca. 97 % |
+
+Einzelgerät und kurze Beobachtung, kein Langzeitbenchmark und kein belegter Vergleich zu einem anderen Launcher. Der zugrunde liegende ARM-Build lief am Testgerät; eine frische Installation des öffentlichen Pakets sowie der neue Cloudflare/Lambda-Einrichtungsweg sind noch nicht am echten TV getestet. Andere Modelle und Firmware-Versionen sind nicht freigegeben. Bitte Erfahrungen mit Modell, webOS-Version und anonymisierten Messwerten als Issue melden.
+
+## Sicherheit und Datenschutz
+
+LG-Firmware, Kernel, RootFS und TV-Service bleiben unverändert. Home wird ausschließlich bewusst mit Home Chooser umgestellt. Keine App-Zwangsbeendigung im voreingestellten Neuinstallationsprofil. Die App-Bibliothek enthält installierte Apps, keine automatisch installierten Repositories. Fotos nur im vertrauenswürdigen Heimnetz übertragen. Alexa und KI sind optional; die lokale Startoberfläche benötigt keine Cloud. Die QR-Sitzung nur bei Bedarf öffnen.
+
+Die neue Sprachbrücke nutzt feste, getrennte Geheimnisse für TV und Alexa sowie eine vorab festgelegte Skill-ID; keine Kopplung nach dem Prinzip „wer zuerst kommt“. Sie ist ein Beta-Baustein. Eine ältere Entwicklungsbrücke im Ordner cloudflare ist **nicht** der öffentliche Einrichtungsweg. Keine Tokens oder TV-IP-Adressen in Issues veröffentlichen.
+
+## Lizenz
+
+Öffentlich herunterladbar für persönliche Nutzung; keine allgemeine Erlaubnis zur Weiterverbreitung des Quellcodes. Siehe [LICENSE.md](LICENSE.md) und [Drittanbieter-Lizenzen](THIRD_PARTY_NOTICES.md).
+
+## English
+
+Lightweight native launcher for older rooted LG webOS 4.x ARMv7 TVs. Public beta, tested native binary on one TV; fresh-install and new Alexa setup remain unverified on hardware. Local operation does not require Alexa or the cloud. Read the German installation guide before switching Home. Personal-use license.

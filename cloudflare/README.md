@@ -1,10 +1,5 @@
-# Fernseh Mond – Brücke zwischen Alexa und dem LG-Fernseher
+# Historische Entwicklungsbrücke
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Cordura1945/LG-Mini-Launcher/tree/main/cloudflare)
+Dieses Verzeichnis dokumentiert den früheren Prototyp. Nicht für neue Installationen verwenden: Die ältere Kopplungslogik ist nicht für öffentliche Nutzung vorgesehen. Der Public-Beta-Einrichtungsweg liegt in [voice/](../voice/) mit festen TV-/Alexa-Secrets, eigener Alexa-Lambda-Funktion und festgelegter Skill-ID. Anleitung: [docs/ALEXA.md](../docs/ALEXA.md).
 
-Läuft im Gratis-Tarif von Cloudflare (Workers Free). Es werden keine Schlüssel eingetragen:
-Der erste Fernseher, der sich meldet, wird gekoppelt, danach der erste Alexa-Skill. Alle anderen werden abgelehnt.
-Neu koppeln: in den Einstellungen des Workers die Variable `KOPPLUNG` ändern.
-
-Gespeichert werden nur die Prüfsumme des TV-Schlüssels, die Skill-Kennung und die Namen der Kacheln – keine Sätze, keine Antworten.
-Freie Fragen beantwortet Workers AI. Dafür gehen der gesprochene Satz und die Kachelnamen an das Modell, sonst nichts.
+Bestehende private Installationen werden durch die Veröffentlichung nicht automatisch umgestellt.

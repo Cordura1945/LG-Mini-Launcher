@@ -1,0 +1,32 @@
+{
+  "name": "luna-launcher-voice",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "observability": {
+    "enabled": false
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "BRUECKE",
+        "class_name": "Bruecke"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "Bruecke"
+      ]
+    }
+  ],
+  "vars": {
+    "AI_ENABLED": "0",
+    "KI_MODELLE": "@cf/google/gemma-4-26b-a4b-it,@cf/zai-org/glm-4.7-flash"
+  }
+}

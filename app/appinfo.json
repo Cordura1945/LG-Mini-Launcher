@@ -1,0 +1,19 @@
+{
+  "id": "tv.minilauncher.app",
+  "version": "1.5.4",
+  "vendor": "Cordura1945",
+  "type": "native",
+  "main": "minilauncher",
+  "title": "Luna Launcher",
+  "icon": "icon.png",
+  "largeIcon": "icon_large.png",
+  "iconColor": "#08232d",
+  "bgColor": "#08232d",
+  "splashBackground": "splash.png",
+  "noSplashOnLaunch": true,
+  "resolution": "1920x1080",
+  "appCategory": [
+    "home"
+  ],
+  "visible": true
+}

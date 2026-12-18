@@ -61,7 +61,7 @@ int main(int argc,char **argv){
     int w,h,c;assert(stbi_info_from_memory(b,n,&w,&h,&c));printf("Sample: %dx%d\n",w,h);
     assert(foto_count()==0&&foto_next(-1)==-1);
     strcpy(photo_token,"123abc");
-    const char *u="http://192.168.1.25:8765/9b10df8e342b4c928263dbf09e7531aa";
+    const char *u="http://192.0.2.25:8765/9b10df8e342b4c928263dbf09e7531aa";
     uint8_t tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(QR_VERSION)];
     assert(qrcodegen_encodeText(u,tmp,photo_qr,qrcodegen_Ecc_LOW,1,QR_VERSION,qrcodegen_Mask_AUTO,true));
     int q=qrcodegen_getSize(photo_qr),sz=10;f=fopen(argv[3],"w");assert(f);

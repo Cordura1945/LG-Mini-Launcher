@@ -1,10 +1,14 @@
-name: LG Mini-Launcher ARM build
+name: Luna Launcher ARM build and beta
 on:
   workflow_dispatch:
   push:
     paths:
       - "src/**"
+      - "app/**"
       - "bau.sh"
+      - "tools/**"
+      - "voice/**"
+      - "downloads/**"
       - ".github/workflows/build.yml"
 permissions:
   contents: read
@@ -22,9 +26,31 @@ jobs:
           git clone --depth 1 --branch release-2.0.5 https://github.com/libsdl-org/SDL.git SDL205
       - name: Compile
         run: SDL="$PWD/SDL205" sh bau.sh
-      - name: Verify and package
-        run: python werkzeug/v4_manifest.py
+      - name: Verify build and downloads
+        run: |
+          python werkzeug/v4_manifest.py
+          python -m py_compile tools/luna-launcher.py tools/package.py
+          (cd downloads && sha256sum -c SHA256SUMS)
+          python -c "import json,zipfile; a=json.load(open('downloads/build-manifest.json')); b=json.loads(zipfile.ZipFile('LG-V50-ARM-Build.zip').read('manifest.json')); assert a['source_sha256']==b['source_sha256']"
+          node --test voice/src/auth.test.js
+          node --check voice/src/index.js
+          node --check voice/lambda/index.mjs
       - uses: actions/upload-artifact@v4
         with:
-          name: LG-V43-ARM-Build
-          path: LG-V43-ARM-Build.zip
+          name: LG-V50-ARM-Build
+          path: LG-V50-ARM-Build.zip
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: arm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish public prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view v1.5.4-beta.1 >/dev/null 2>&1; then
+            gh release create v1.5.4-beta.1 --target "$GITHUB_SHA" --prerelease --title "Luna Launcher 1.5.4 – Public Beta 1" --notes-file docs/RELEASE-notes.md downloads/tv.minilauncher.app_1.5.4_arm.ipk downloads/SHA256SUMS downloads/build-manifest.json tools/luna-launcher.py
+          fi
